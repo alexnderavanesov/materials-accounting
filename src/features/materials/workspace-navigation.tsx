@@ -25,6 +25,7 @@ const settingsTabs = [
   'units',
   'documents',
   'alloys',
+  'guide',
 ] as const
 const templates = ['request', 'zni', 'avk'] as const
 

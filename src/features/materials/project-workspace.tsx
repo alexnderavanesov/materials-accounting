@@ -194,6 +194,7 @@ import {
   Database,
   ChevronDown,
   Download,
+  ExternalLink,
   Pencil,
   FileInput,
   FileSpreadsheet,
@@ -209,7 +210,7 @@ import {
   X,
 } from 'lucide-react'
 
-import { Button } from '#/components/ui/button'
+import { Button, buttonVariants } from '#/components/ui/button'
 import {
   RowActionButton,
   RowActions,
@@ -14079,6 +14080,8 @@ function FormSection({
   )
 }
 
+const userGuideUrl = '/guides/materials-user-guide.pdf'
+
 function SettingsPanel({
   numbering,
   numberHistory,
@@ -14165,9 +14168,7 @@ function SettingsPanel({
       placeholder: 'Например: 09Г2С',
     },
   ]
-  const activeSection =
-    sections.find((section) => section.key === activeTab) ?? sections[0]
-  if (!activeSection) return null
+  const activeSection = sections.find((section) => section.key === activeTab)
 
   return (
     <section className="mt-5" aria-label="Настройки приложения">
@@ -14215,9 +14216,43 @@ function SettingsPanel({
                 </button>
               )
             })}
+            <button
+              type="button"
+              aria-current={activeTab === 'guide' ? 'page' : undefined}
+              className={`mt-2 w-full rounded-md px-3 py-3 text-left text-sm ${activeTab === 'guide' ? 'bg-white font-medium text-stone-900 shadow-sm ring-1 ring-stone-200' : 'text-stone-600 hover:bg-white'}`}
+              onClick={() => setActiveTab('guide')}
+            >
+              Руководство пользователя
+            </button>
           </div>
 
-          {activeTab === 'numbering' ? (
+          {activeTab === 'guide' ? (
+            <section className="grid content-start gap-4 self-start rounded-md border border-stone-200 bg-white p-5">
+              <h2 className="text-lg font-semibold">Руководство пользователя</h2>
+              <p className="text-sm text-stone-600">
+                Пошаговая инструкция по учёту материалов со снимками экрана.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <a
+                  className={buttonVariants()}
+                  href={userGuideUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink size={16} aria-hidden="true" />
+                  Открыть PDF<span className="sr-only"> в новой вкладке</span>
+                </a>
+                <a
+                  className={buttonVariants({ variant: 'outline' })}
+                  href={userGuideUrl}
+                  download="Руководство пользователя.pdf"
+                >
+                  <Download size={16} aria-hidden="true" />
+                  Скачать PDF
+                </a>
+              </div>
+            </section>
+          ) : activeTab === 'numbering' ? (
             <DocumentNumberingSettings
               value={numbering}
               history={numberHistory}
@@ -14257,12 +14292,12 @@ function SettingsPanel({
                 <QualityPrintSettings key={printKind} kind={printKind} />
               )}
             </div>
-          ) : activeSection.key === 'materialTypes' ? (
+          ) : activeSection?.key === 'materialTypes' ? (
             <MaterialTypeSettingsSection
               materialTypes={materialTypeSettings}
               onChange={onChangeMaterialTypeSettings}
             />
-          ) : (
+          ) : activeSection ? (
             <ReferenceSettingsSection
               key={activeSection.key}
               id={activeSection.key}
@@ -14277,10 +14312,10 @@ function SettingsPanel({
                 )
               }
             />
-          )}
+          ) : null}
         </div>
 
-        {error ? (
+        {error && activeTab !== 'guide' ? (
           <p
             role="alert"
             className="rounded-md border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-800"
@@ -14288,7 +14323,7 @@ function SettingsPanel({
             {error}
           </p>
         ) : null}
-        {!['print', 'quality', 'numbering'].includes(activeTab) && (
+        {activeSection && (
           <div className="flex items-center gap-2 border-t border-stone-200 pt-4">
             <Button
               onClick={() => {
