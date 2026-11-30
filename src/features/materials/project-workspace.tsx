@@ -185,7 +185,15 @@ import {
   OperationPagination,
   useOperationPagination,
 } from './operation-pagination'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { FilterModel, GridApi } from 'ag-grid-community'
 import {
   BarChart3,
@@ -14081,6 +14089,7 @@ function FormSection({
 }
 
 const userGuideUrl = '/guides/materials-user-guide.pdf'
+const GuidePreview = lazy(() => import('./request-print-preview'))
 
 function SettingsPanel({
   numbering,
@@ -14227,29 +14236,35 @@ function SettingsPanel({
           </div>
 
           {activeTab === 'guide' ? (
-            <section className="grid content-start gap-4 self-start rounded-md border border-stone-200 bg-white p-5">
-              <h2 className="text-lg font-semibold">Руководство пользователя</h2>
-              <p className="text-sm text-stone-600">
-                Пошаговая инструкция по учёту материалов со снимками экрана.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <a
-                  className={buttonVariants()}
-                  href={userGuideUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <ExternalLink size={16} aria-hidden="true" />
-                  Открыть PDF<span className="sr-only"> в новой вкладке</span>
-                </a>
-                <a
-                  className={buttonVariants({ variant: 'outline' })}
-                  href={userGuideUrl}
-                  download="Руководство пользователя.pdf"
-                >
-                  <Download size={16} aria-hidden="true" />
-                  Скачать PDF
-                </a>
+            <section className="grid min-w-0 content-start gap-4 self-start rounded-md border border-stone-200 bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold">
+                  Руководство пользователя
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    className={buttonVariants()}
+                    href={userGuideUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <ExternalLink size={16} aria-hidden="true" />
+                    Открыть PDF<span className="sr-only"> в новой вкладке</span>
+                  </a>
+                  <a
+                    className={buttonVariants({ variant: 'outline' })}
+                    href={userGuideUrl}
+                    download="Руководство пользователя.pdf"
+                  >
+                    <Download size={16} aria-hidden="true" />
+                    Скачать PDF
+                  </a>
+                </div>
+              </div>
+              <div className="flex h-[72dvh] min-h-72 min-w-0 flex-col [&_canvas]:max-w-3xl">
+                <Suspense fallback={<p role="status">Загрузка руководства…</p>}>
+                  <GuidePreview url={userGuideUrl} />
+                </Suspense>
               </div>
             </section>
           ) : activeTab === 'numbering' ? (
