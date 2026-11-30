@@ -1,3 +1,5 @@
+import { SettingsPage, SettingsActions } from './settings-page'
+import type { ReactNode } from 'react'
 import { EscapeLayer } from '#/components/ui/escape-layer'
 import { createPortal } from 'react-dom'
 import { readPrintBundle } from './print-output'
@@ -303,7 +305,7 @@ export function RequestPrintButton({
   )
 }
 
-export function RequestPrintSettings() {
+export function RequestPrintSettings({ toolbar }: { toolbar?: ReactNode }) {
   const [template, setTemplate] = useState<PrintTemplate | null>(null)
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -384,54 +386,32 @@ export function RequestPrintSettings() {
     change(config)
   }
   return (
-    <section className="min-w-0 rounded-lg border border-slate-200 bg-white p-4">
-      <h3 className="text-lg font-semibold">1. Бланк заявки</h3>
-
-      {error ? (
-        <p
-          role="alert"
-          className="my-3 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800"
-        >
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="my-3 text-sm text-blue-800">
-          {notice}
-        </p>
-      ) : null}
-      <div className="my-4 flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() =>
+    <SettingsPage
+      title="Шаблоны печати"
+      toolbar={toolbar}
+      footer={
+        <SettingsActions
+          saveLabel="Сохранить шаблон"
+          saveDisabled={busy || !template || !dirty}
+          cancelDisabled={busy}
+          onSave={() =>
+            template &&
             void run(async () => {
-              downloadTemplate(await loadPrintTemplate(true))
+              const saved = (await (
+                await post({
+                  action: 'save',
+                  base64: template.base64,
+                  fileName: template.fileName,
+                  config: template.config,
+                  expectedRevision: template.revision,
+                })
+              ).json()) as PrintTemplate
+              setTemplate(saved)
+              setDirty(false)
+              setNotice('Шаблон сохранён. Он применяется ко всем заявкам.')
             })
           }
-        >
-          <Download size={15} />
-          Скачать образец
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || !template}
-          onClick={() => template && downloadTemplate(template)}
-        >
-          Скачать текущий Excel
-        </Button>
-        <Button
-          variant="outline"
-          disabled={busy || !template}
-          onClick={() => fileInput.current?.click()}
-        >
-          <Upload size={15} />
-          Загрузить Excel
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={busy}
-          onClick={() =>
+          onCancel={() =>
             void run(async () => {
               setTemplate(await loadPrintTemplate())
               setDirty(false)
@@ -440,224 +420,254 @@ export function RequestPrintSettings() {
             })
           }
         >
-          Отменить изменения
-        </Button>
-        <input
-          ref={fileInput}
-          aria-label="Файл шаблона заявки"
-          className="hidden"
-          type="file"
-          accept=".xlsx"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void run(() => upload(file))
-          }}
-        />
-      </div>
-      {template ? (
-        <>
-          <p className="mb-4 text-sm text-slate-600">
-            {template.fileName} · лист «{template.sheet.name}»
-            {dirty ? ' · есть несохранённые изменения' : ''}
-          </p>
-          <fieldset disabled={busy} className="min-w-0 space-y-4">
-            <PrintTemplateEditor
-              key={editorVersion}
-              sheet={template.sheet}
-              groups={[
-                {
-                  id: 'fields',
-                  label: 'Данные заявки',
-                  description:
-                    'Заполняются один раз: номер, дата, заявитель и другие данные всей заявки.',
-                  fields: Object.entries(printHeaderFields).map(
-                    ([key, label]) => ({
-                      id: `field:${key}`,
-                      label,
-                      example:
-                        key === 'numberAndDate'
-                          ? 'Заявка № ЗП-2026-0001 от 16-10-26'
-                          : samplePrintData.headers[
-                              key as Exclude<PrintHeaderField, 'numberAndDate'>
-                            ],
-                      addresses: template.config.fields[key as PrintHeaderField]
-                        ? [template.config.fields[key as PrintHeaderField]]
-                        : [],
-                    }),
-                  ),
-                },
-                {
-                  id: 'materials',
-                  label: 'Таблица материалов',
-                  description:
-                    'Выберите место для каждого значения в первой строке материала. Не выбирайте заголовок столбца.',
-                  table: {
-                    enabled: true,
-                    row: template.config.repeatRow,
-                    onRowChange: (repeatRow) =>
-                      change({ ...template.config, repeatRow }),
-                  },
-                  fields: Object.entries(printLineFields).map(
-                    ([key, label]) => ({
-                      id: `column:${key}`,
-                      label:
-                        (
-                          {
-                            unit: 'Единица измерения',
-                            altUnit: 'Альтернативная единица',
-                            altQuantity: 'Альтернативное количество',
-                          } as Record<string, string>
-                        )[key] ?? label,
-                      example:
-                        key === 'nameWithDetails'
-                          ? 'Отвод 108×4, ГОСТ 17375-2001, 09Г2С'
-                          : String(
-                              samplePrintData.rows[0]![
-                                key as Exclude<
-                                  PrintLineField,
-                                  'nameWithDetails'
-                                >
-                              ] ?? '',
-                            ),
-                      addresses: template.config.columns[key as PrintLineField]
-                        ? [
-                            `${template.config.columns[key as PrintLineField]}${template.config.repeatRow}`,
-                          ]
-                        : [],
-                    }),
-                  ),
-                },
-              ]}
-              onAssign={assign}
-              onRemove={(fieldId) => {
-                const [scope, key] = fieldId.split(':')
-                change(
-                  scope === 'field'
-                    ? {
-                        ...template.config,
-                        fields: { ...template.config.fields, [key!]: '' },
-                      }
-                    : {
-                        ...template.config,
-                        columns: { ...template.config.columns, [key!]: '' },
-                      },
-                )
-              }}
-            />
-            <details className="rounded-lg border border-slate-200 p-3">
-              <summary className="cursor-pointer text-sm font-medium">
-                Параметры страницы
-              </summary>
-              <p className="my-3 text-sm text-slate-500">
-                Оформление, ширину столбцов и подписи меняйте в Excel. Один
-                лист, без формул и макросов.
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-sm">
-                  Печатать ячейки от и до
-                  <Input
-                    aria-label="Область печати"
-                    placeholder="A1:I13"
-                    value={template.config.printArea}
-                    onChange={(e) =>
-                      change({
-                        ...template.config,
-                        printArea: e.target.value.toUpperCase(),
-                      })
-                    }
-                  />
-                  <span className="text-xs text-slate-500">
-                    Например, A1:I13 — от A1 до I13, включая подписи.
-                  </span>
-                </label>
-                <label className="text-sm">
-                  Повторять заголовки на каждой странице
-                  <Input
-                    aria-label="Повторять заголовки"
-                    placeholder="7:7"
-                    value={template.config.headerRows}
-                    onChange={(e) =>
-                      change({ ...template.config, headerRows: e.target.value })
-                    }
-                  />
-                  <span className="text-xs text-slate-500">
-                    7:7 — только строка 7; 6:7 — две строки. Можно оставить
-                    пустым.
-                  </span>
-                </label>
-              </div>
-            </details>
-          </fieldset>
-          <h4 className="mt-5 font-semibold">
-            3. Проверьте результат и сохраните
-          </h4>
-          <p className="mt-1 text-sm text-slate-500">
-            PDF покажет заполненный бланк на примерных данных. Изменения начнут
-            действовать после сохранения.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2 border-t pt-4">
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const response = await post({
-                    action: 'preview',
-                    base64: template.base64,
-                    config: template.config,
-                  })
-                  setPdf(await response.blob())
-                })
-              }
-            >
-              Предпросмотр PDF
-            </Button>
-            <Button
-              disabled={busy || !dirty}
-              onClick={() =>
-                void run(async () => {
-                  const saved = (await (
-                    await post({
-                      action: 'save',
-                      base64: template.base64,
-                      fileName: template.fileName,
-                      config: template.config,
-                      expectedRevision: template.revision,
-                    })
-                  ).json()) as PrintTemplate
-                  setTemplate(saved)
-                  setDirty(false)
-                  setNotice('Шаблон сохранён. Он применяется ко всем заявкам.')
-                })
-              }
-            >
-              Сохранить шаблон
-            </Button>
-            {busy ? (
-              <span
-                role="status"
-                className="self-center text-sm text-slate-500"
-              >
-                Обработка…
+          {error ? (
+            <span role="alert" className="text-sm text-red-700">
+              {error}
+            </span>
+          ) : busy ? (
+            <span role="status" className="text-sm">
+              Обработка…
+            </span>
+          ) : (
+            notice && (
+              <span role="status" className="text-sm">
+                {notice}
               </span>
-            ) : null}
-          </div>
-        </>
-      ) : (
-        <p className="text-sm text-slate-500">
-          {error
-            ? 'Исправьте причину ошибки и повторите загрузку.'
-            : 'Загрузка шаблона…'}
-        </p>
-      )}
-      {pdf ? (
-        <PdfPreview
-          pdf={pdf}
-          name="Предпросмотр заявки"
-          onClose={() => setPdf(null)}
-        />
-      ) : null}
-    </section>
+            )
+          )}
+        </SettingsActions>
+      }
+    >
+      <div className="min-w-0">
+        <h3 className="text-lg font-semibold">1. Бланк заявки</h3>
+
+        <div className="my-4 flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                downloadTemplate(await loadPrintTemplate(true))
+              })
+            }
+          >
+            <Download size={15} />
+            Скачать образец
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || !template}
+            onClick={() => template && downloadTemplate(template)}
+          >
+            Скачать текущий Excel
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || !template}
+            onClick={() => fileInput.current?.click()}
+          >
+            <Upload size={15} />
+            Загрузить Excel
+          </Button>
+
+          <input
+            ref={fileInput}
+            aria-label="Файл шаблона заявки"
+            className="hidden"
+            type="file"
+            accept=".xlsx"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void run(() => upload(file))
+            }}
+          />
+        </div>
+        {template ? (
+          <>
+            <p className="mb-4 text-sm text-slate-600">
+              {template.fileName} · лист «{template.sheet.name}»
+              {dirty ? ' · есть несохранённые изменения' : ''}
+            </p>
+            <fieldset disabled={busy} className="min-w-0 space-y-4">
+              <PrintTemplateEditor
+                key={editorVersion}
+                sheet={template.sheet}
+                groups={[
+                  {
+                    id: 'fields',
+                    label: 'Данные заявки',
+                    description:
+                      'Заполняются один раз: номер, дата, заявитель и другие данные всей заявки.',
+                    fields: Object.entries(printHeaderFields).map(
+                      ([key, label]) => ({
+                        id: `field:${key}`,
+                        label,
+                        example:
+                          key === 'numberAndDate'
+                            ? 'Заявка № ЗП-2026-0001 от 16-10-26'
+                            : samplePrintData.headers[
+                                key as Exclude<
+                                  PrintHeaderField,
+                                  'numberAndDate'
+                                >
+                              ],
+                        addresses: template.config.fields[
+                          key as PrintHeaderField
+                        ]
+                          ? [template.config.fields[key as PrintHeaderField]]
+                          : [],
+                      }),
+                    ),
+                  },
+                  {
+                    id: 'materials',
+                    label: 'Таблица материалов',
+                    description:
+                      'Выберите место для каждого значения в первой строке материала. Не выбирайте заголовок столбца.',
+                    table: {
+                      enabled: true,
+                      row: template.config.repeatRow,
+                      onRowChange: (repeatRow) =>
+                        change({ ...template.config, repeatRow }),
+                    },
+                    fields: Object.entries(printLineFields).map(
+                      ([key, label]) => ({
+                        id: `column:${key}`,
+                        label:
+                          (
+                            {
+                              unit: 'Единица измерения',
+                              altUnit: 'Альтернативная единица',
+                              altQuantity: 'Альтернативное количество',
+                            } as Record<string, string>
+                          )[key] ?? label,
+                        example:
+                          key === 'nameWithDetails'
+                            ? 'Отвод 108×4, ГОСТ 17375-2001, 09Г2С'
+                            : String(
+                                samplePrintData.rows[0]![
+                                  key as Exclude<
+                                    PrintLineField,
+                                    'nameWithDetails'
+                                  >
+                                ] ?? '',
+                              ),
+                        addresses: template.config.columns[
+                          key as PrintLineField
+                        ]
+                          ? [
+                              `${template.config.columns[key as PrintLineField]}${template.config.repeatRow}`,
+                            ]
+                          : [],
+                      }),
+                    ),
+                  },
+                ]}
+                onAssign={assign}
+                onRemove={(fieldId) => {
+                  const [scope, key] = fieldId.split(':')
+                  change(
+                    scope === 'field'
+                      ? {
+                          ...template.config,
+                          fields: { ...template.config.fields, [key!]: '' },
+                        }
+                      : {
+                          ...template.config,
+                          columns: { ...template.config.columns, [key!]: '' },
+                        },
+                  )
+                }}
+              />
+              <details className="rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer text-sm font-medium">
+                  Параметры страницы
+                </summary>
+                <p className="my-3 text-sm text-slate-500">
+                  Оформление, ширину столбцов и подписи меняйте в Excel. Один
+                  лист, без формул и макросов.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm">
+                    Печатать ячейки от и до
+                    <Input
+                      aria-label="Область печати"
+                      placeholder="A1:I13"
+                      value={template.config.printArea}
+                      onChange={(e) =>
+                        change({
+                          ...template.config,
+                          printArea: e.target.value.toUpperCase(),
+                        })
+                      }
+                    />
+                    <span className="text-xs text-slate-500">
+                      Например, A1:I13 — от A1 до I13, включая подписи.
+                    </span>
+                  </label>
+                  <label className="text-sm">
+                    Повторять заголовки на каждой странице
+                    <Input
+                      aria-label="Повторять заголовки"
+                      placeholder="7:7"
+                      value={template.config.headerRows}
+                      onChange={(e) =>
+                        change({
+                          ...template.config,
+                          headerRows: e.target.value,
+                        })
+                      }
+                    />
+                    <span className="text-xs text-slate-500">
+                      7:7 — только строка 7; 6:7 — две строки. Можно оставить
+                      пустым.
+                    </span>
+                  </label>
+                </div>
+              </details>
+            </fieldset>
+            <h4 className="mt-5 font-semibold">
+              3. Проверьте результат и сохраните
+            </h4>
+            <p className="mt-1 text-sm text-slate-500">
+              PDF покажет заполненный бланк на примерных данных. Изменения
+              начнут действовать после сохранения.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2 border-t pt-4">
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    const response = await post({
+                      action: 'preview',
+                      base64: template.base64,
+                      config: template.config,
+                    })
+                    setPdf(await response.blob())
+                  })
+                }
+              >
+                Предпросмотр PDF
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-sm text-slate-500">
+            {error
+              ? 'Исправьте причину ошибки и повторите загрузку.'
+              : 'Загрузка шаблона…'}
+          </p>
+        )}
+        {pdf ? (
+          <PdfPreview
+            pdf={pdf}
+            name="Предпросмотр заявки"
+            onClose={() => setPdf(null)}
+          />
+        ) : null}
+      </div>
+    </SettingsPage>
   )
 }

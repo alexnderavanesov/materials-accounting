@@ -1,3 +1,5 @@
+import { SettingsPage, SettingsActions } from './settings-page'
+import type { ReactNode } from 'react'
 import { readPrintBundle } from './print-output'
 import type { PrintBundle } from './print-output'
 import { useEffect, useRef, useState } from 'react'
@@ -192,7 +194,13 @@ const qualityFieldGroups = [
   },
 ]
 
-export function QualityPrintSettings({ kind }: { kind: QualityPrintKind }) {
+export function QualityPrintSettings({
+  kind,
+  toolbar,
+}: {
+  kind: QualityPrintKind
+  toolbar?: ReactNode
+}) {
   const [editorVersion, setEditorVersion] = useState(0)
   const [template, setTemplate] = useState<QualityPrintTemplate | null>(null),
     [dirty, setDirty] = useState(false),
@@ -269,73 +277,34 @@ export function QualityPrintSettings({ kind }: { kind: QualityPrintKind }) {
     change(config)
   }
   return (
-    <section className="grid min-w-0 gap-4 rounded-xl border p-4">
-      <div>
-        <h3 className="text-lg font-semibold">
-          1. Бланк {kind === 'zni' ? 'ЗНИ' : 'АВК'}
-        </h3>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => downloadTemplate(await load(kind, true)))
+    <SettingsPage
+      title="Шаблоны печати"
+      toolbar={toolbar}
+      footer={
+        <SettingsActions
+          saveLabel="Сохранить шаблон"
+          saveDisabled={busy || !template || !dirty}
+          cancelDisabled={busy}
+          onSave={() =>
+            template &&
+            void run(async () => {
+              setTemplate(
+                (await (
+                  await post({
+                    action: 'save',
+                    kind,
+                    base64: template.base64,
+                    fileName: template.fileName,
+                    config: template.config,
+                    expectedRevision: template.revision,
+                  })
+                ).json()) as QualityPrintTemplate,
+              )
+              setDirty(false)
+              setNotice('Шаблон сохранён.')
+            })
           }
-        >
-          Скачать образец
-        </Button>
-        {template && (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => downloadTemplate(template)}
-          >
-            Скачать текущий Excel
-          </Button>
-        )}
-        <label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">
-          Загрузить .xlsx
-          <input
-            type="file"
-            aria-label={`Загрузить шаблон ${kind}`}
-            accept=".xlsx"
-            disabled={busy || !template}
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              event.target.value = ''
-              if (!file) return
-              void run(async () => {
-                if (
-                  !file.name.toLowerCase().endsWith('.xlsx') ||
-                  file.size > maxTemplateBytes
-                )
-                  throw new Error('Нужен файл .xlsx размером до 5 МБ.')
-                const base64 = await fileBase64(file)
-                const result = (await (
-                  await post({ action: 'inspect', kind, base64 })
-                ).json()) as Pick<QualityPrintTemplate, 'config' | 'sheet'>
-                setTemplate({
-                  ...template!,
-                  sheet: result.sheet,
-                  config: { ...template!.config, sheetName: result.sheet.name },
-                  fileName: file.name,
-                  base64,
-                })
-                setDirty(true)
-                setEditorVersion((version) => version + 1)
-                setNotice(
-                  'Бланк загружен. Укажите места для полей и проверьте PDF перед сохранением.',
-                )
-              })
-            }}
-          />
-        </label>
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() =>
+          onCancel={() =>
             void run(async () => {
               setTemplate(await load(kind))
               setDirty(false)
@@ -344,211 +313,265 @@ export function QualityPrintSettings({ kind }: { kind: QualityPrintKind }) {
             })
           }
         >
-          Отменить изменения
-        </Button>
-      </div>
-      {error && (
-        <p role="alert" className="text-red-700">
-          {error}
-        </p>
-      )}
-      {notice && <p role="status">{notice}</p>}
-      {template && (
-        <fieldset disabled={busy} className="grid min-w-0 gap-4">
-          <p className="text-sm text-slate-500">
-            {template.fileName} · лист «{template.sheet.name}»
-            {dirty ? ' · есть несохранённые изменения' : ''}
-          </p>
-          <PrintTemplateEditor
-            key={editorVersion}
-            sheet={template.sheet}
-            groups={[
-              ...qualityFieldGroups.map((group) => ({
-                id: group.id,
-                label: group.label,
-                description: group.description,
-                fields: Object.entries(qualityPrintFields)
-                  .filter(([key]) => qualityFieldGroup(key) === group.id)
-                  .map(([key, label]) => ({
-                    id: `field:${key}`,
-                    label,
-                    example: String(
-                      sampleQualityPrintData.fields[key] ?? 'Из документа',
-                    ),
-                    addresses: template.config.fields[key] ?? [],
-                  })),
-              })),
-              ...(['materials', 'documents'] as const).map((tableKind) => {
-                const table = template.config.tables.find(
-                  (item) => item.kind === tableKind,
-                )
-                return {
-                  id: tableKind,
-                  label:
-                    tableKind === 'materials'
-                      ? 'Таблица материалов'
-                      : 'Документы качества',
-                  description:
-                    tableKind === 'materials'
-                      ? `Каждый материал — отдельная строка. Количество берётся ${kind === 'zni' ? 'из предъявленного по ЗНИ' : 'из принятого по ЗНИ'}.`
-                      : 'Паспорта, сертификаты и другие документы — по одному в строке.',
-                  table: {
-                    enabled: !!table,
-                    row: table?.row ?? 1,
-                    onEnabledChange: (enabled: boolean) =>
-                      change({
-                        ...template.config,
-                        tables: enabled
-                          ? [
-                              ...template.config.tables,
-                              { kind: tableKind, row: 1, columns: {} },
-                            ]
-                          : template.config.tables.filter(
-                              (item) => item.kind !== tableKind,
-                            ),
-                      }),
-                    onRowChange: (row: number) =>
-                      change({
-                        ...template.config,
-                        tables: template.config.tables.map((item) =>
-                          item.kind === tableKind ? { ...item, row } : item,
-                        ),
-                      }),
-                  },
-                  fields: Object.entries(
-                    tableKind === 'materials'
-                      ? qualityMaterialColumns
-                      : qualityDocumentColumns,
-                  ).map(([key, label]) => ({
-                    id: `${tableKind}:${key}`,
-                    label:
-                      key === 'quantity'
-                        ? kind === 'zni'
-                          ? 'Предъявленное количество'
-                          : 'Принятое количество'
-                        : key === 'accepted'
-                          ? 'Принято по ЗНИ'
-                          : label,
-                    example: String(
-                      (tableKind === 'materials'
-                        ? sampleQualityPrintData.materials[0]!
-                        : sampleQualityPrintData.documents[0]!)[key] ??
-                        'Из документа',
-                    ),
-                    addresses: table?.columns[key]
-                      ? [`${table.columns[key]}${table.row}`]
-                      : [],
-                  })),
-                }
-              }),
-            ]}
-            onAssign={assign}
-            onRemove={remove}
-          />
-          <details className="rounded-lg border border-slate-200 p-3">
-            <summary className="cursor-pointer text-sm font-medium">
-              Параметры страницы
-            </summary>
-            <p className="my-3 text-sm text-slate-500">
-              Оформление и подписи меняйте в Excel. Один лист, без формул и
-              макросов.
-            </p>
-            <div className="grid gap-3 md:grid-cols-2">
-              <label className="text-sm">
-                Печатать ячейки от и до
-                <Input
-                  aria-label="Область печати"
-                  value={template.config.printArea}
-                  onChange={(e) =>
-                    change({
-                      ...template.config,
-                      printArea: e.target.value.toUpperCase(),
-                    })
-                  }
-                />
-                <span className="text-xs text-slate-500">
-                  Например, A1:G38 — от A1 до G38, включая подписи.
-                </span>
-              </label>
-              <label className="text-sm">
-                Повторять заголовки на каждой странице
-                <Input
-                  aria-label="Повторять заголовки"
-                  placeholder="Например, 1:5"
-                  value={template.config.headerRows}
-                  onChange={(e) =>
-                    change({ ...template.config, headerRows: e.target.value })
-                  }
-                />
-                <span className="text-xs text-slate-500">
-                  1:5 — строки с 1 по 5. Можно оставить пустым.
-                </span>
-              </label>
-            </div>
-          </details>
-          <div>
-            <h4 className="font-semibold">
-              3. Проверьте результат и сохраните
-            </h4>
-            <p className="mt-1 text-sm text-slate-500">
-              PDF покажет заполненный бланк на примерных данных. Изменения
-              начнут действовать после сохранения.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
+          {error ? (
+            <span role="alert" className="text-sm text-red-700">
+              {error}
+            </span>
+          ) : busy ? (
+            <span role="status" className="text-sm">
+              Обработка…
+            </span>
+          ) : (
+            notice && (
+              <span role="status" className="text-sm">
+                {notice}
+              </span>
+            )
+          )}
+        </SettingsActions>
+      }
+    >
+      <div className="grid min-w-0 gap-4">
+        <div>
+          <h3 className="text-lg font-semibold">
+            1. Бланк {kind === 'zni' ? 'ЗНИ' : 'АВК'}
+          </h3>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => downloadTemplate(await load(kind, true)))
+            }
+          >
+            Скачать образец
+          </Button>
+          {template && (
             <Button
               variant="outline"
-              onClick={() =>
-                void run(async () =>
-                  setPdf(
-                    await (
-                      await post({
-                        action: 'preview',
-                        kind,
-                        base64: template.base64,
-                        config: template.config,
-                      })
-                    ).blob(),
-                  ),
-                )
-              }
+              disabled={busy}
+              onClick={() => downloadTemplate(template)}
             >
-              Предпросмотр PDF
+              Скачать текущий Excel
             </Button>
-            <Button
-              disabled={!dirty}
-              onClick={() =>
+          )}
+          <label className="cursor-pointer rounded-lg border px-3 py-2 text-sm">
+            Загрузить .xlsx
+            <input
+              type="file"
+              aria-label={`Загрузить шаблон ${kind}`}
+              accept=".xlsx"
+              disabled={busy || !template}
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (!file) return
                 void run(async () => {
-                  setTemplate(
-                    (await (
-                      await post({
-                        action: 'save',
-                        kind,
-                        base64: template.base64,
-                        fileName: template.fileName,
-                        config: template.config,
-                        expectedRevision: template.revision,
-                      })
-                    ).json()) as QualityPrintTemplate,
+                  if (
+                    !file.name.toLowerCase().endsWith('.xlsx') ||
+                    file.size > maxTemplateBytes
                   )
-                  setDirty(false)
-                  setNotice('Шаблон сохранён.')
+                    throw new Error('Нужен файл .xlsx размером до 5 МБ.')
+                  const base64 = await fileBase64(file)
+                  const result = (await (
+                    await post({ action: 'inspect', kind, base64 })
+                  ).json()) as Pick<QualityPrintTemplate, 'config' | 'sheet'>
+                  setTemplate({
+                    ...template!,
+                    sheet: result.sheet,
+                    config: {
+                      ...template!.config,
+                      sheetName: result.sheet.name,
+                    },
+                    fileName: file.name,
+                    base64,
+                  })
+                  setDirty(true)
+                  setEditorVersion((version) => version + 1)
+                  setNotice(
+                    'Бланк загружен. Укажите места для полей и проверьте PDF перед сохранением.',
+                  )
                 })
-              }
-            >
-              Сохранить шаблон
-            </Button>
-          </div>
-        </fieldset>
-      )}
-      {busy && <p role="status">Обработка…</p>}
-      {pdf && (
-        <PdfPreview
-          pdf={pdf}
-          name={`Предпросмотр ${kind === 'zni' ? 'ЗНИ' : 'АВК'}`}
-          onClose={() => setPdf(null)}
-        />
-      )}
-    </section>
+              }}
+            />
+          </label>
+        </div>
+        {template && (
+          <fieldset disabled={busy} className="grid min-w-0 gap-4">
+            <p className="text-sm text-slate-500">
+              {template.fileName} · лист «{template.sheet.name}»
+              {dirty ? ' · есть несохранённые изменения' : ''}
+            </p>
+            <PrintTemplateEditor
+              key={editorVersion}
+              sheet={template.sheet}
+              groups={[
+                ...qualityFieldGroups.map((group) => ({
+                  id: group.id,
+                  label: group.label,
+                  description: group.description,
+                  fields: Object.entries(qualityPrintFields)
+                    .filter(([key]) => qualityFieldGroup(key) === group.id)
+                    .map(([key, label]) => ({
+                      id: `field:${key}`,
+                      label,
+                      example: String(
+                        sampleQualityPrintData.fields[key] ?? 'Из документа',
+                      ),
+                      addresses: template.config.fields[key] ?? [],
+                    })),
+                })),
+                ...(['materials', 'documents'] as const).map((tableKind) => {
+                  const table = template.config.tables.find(
+                    (item) => item.kind === tableKind,
+                  )
+                  return {
+                    id: tableKind,
+                    label:
+                      tableKind === 'materials'
+                        ? 'Таблица материалов'
+                        : 'Документы качества',
+                    description:
+                      tableKind === 'materials'
+                        ? `Каждый материал — отдельная строка. Количество берётся ${kind === 'zni' ? 'из предъявленного по ЗНИ' : 'из принятого по ЗНИ'}.`
+                        : 'Паспорта, сертификаты и другие документы — по одному в строке.',
+                    table: {
+                      enabled: !!table,
+                      row: table?.row ?? 1,
+                      onEnabledChange: (enabled: boolean) =>
+                        change({
+                          ...template.config,
+                          tables: enabled
+                            ? [
+                                ...template.config.tables,
+                                { kind: tableKind, row: 1, columns: {} },
+                              ]
+                            : template.config.tables.filter(
+                                (item) => item.kind !== tableKind,
+                              ),
+                        }),
+                      onRowChange: (row: number) =>
+                        change({
+                          ...template.config,
+                          tables: template.config.tables.map((item) =>
+                            item.kind === tableKind ? { ...item, row } : item,
+                          ),
+                        }),
+                    },
+                    fields: Object.entries(
+                      tableKind === 'materials'
+                        ? qualityMaterialColumns
+                        : qualityDocumentColumns,
+                    ).map(([key, label]) => ({
+                      id: `${tableKind}:${key}`,
+                      label:
+                        key === 'quantity'
+                          ? kind === 'zni'
+                            ? 'Предъявленное количество'
+                            : 'Принятое количество'
+                          : key === 'accepted'
+                            ? 'Принято по ЗНИ'
+                            : label,
+                      example: String(
+                        (tableKind === 'materials'
+                          ? sampleQualityPrintData.materials[0]!
+                          : sampleQualityPrintData.documents[0]!)[key] ??
+                          'Из документа',
+                      ),
+                      addresses: table?.columns[key]
+                        ? [`${table.columns[key]}${table.row}`]
+                        : [],
+                    })),
+                  }
+                }),
+              ]}
+              onAssign={assign}
+              onRemove={remove}
+            />
+            <details className="rounded-lg border border-slate-200 p-3">
+              <summary className="cursor-pointer text-sm font-medium">
+                Параметры страницы
+              </summary>
+              <p className="my-3 text-sm text-slate-500">
+                Оформление и подписи меняйте в Excel. Один лист, без формул и
+                макросов.
+              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <label className="text-sm">
+                  Печатать ячейки от и до
+                  <Input
+                    aria-label="Область печати"
+                    value={template.config.printArea}
+                    onChange={(e) =>
+                      change({
+                        ...template.config,
+                        printArea: e.target.value.toUpperCase(),
+                      })
+                    }
+                  />
+                  <span className="text-xs text-slate-500">
+                    Например, A1:G38 — от A1 до G38, включая подписи.
+                  </span>
+                </label>
+                <label className="text-sm">
+                  Повторять заголовки на каждой странице
+                  <Input
+                    aria-label="Повторять заголовки"
+                    placeholder="Например, 1:5"
+                    value={template.config.headerRows}
+                    onChange={(e) =>
+                      change({ ...template.config, headerRows: e.target.value })
+                    }
+                  />
+                  <span className="text-xs text-slate-500">
+                    1:5 — строки с 1 по 5. Можно оставить пустым.
+                  </span>
+                </label>
+              </div>
+            </details>
+            <div>
+              <h4 className="font-semibold">
+                3. Проверьте результат и сохраните
+              </h4>
+              <p className="mt-1 text-sm text-slate-500">
+                PDF покажет заполненный бланк на примерных данных. Изменения
+                начнут действовать после сохранения.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void run(async () =>
+                    setPdf(
+                      await (
+                        await post({
+                          action: 'preview',
+                          kind,
+                          base64: template.base64,
+                          config: template.config,
+                        })
+                      ).blob(),
+                    ),
+                  )
+                }
+              >
+                Предпросмотр PDF
+              </Button>
+            </div>
+          </fieldset>
+        )}
+
+        {pdf && (
+          <PdfPreview
+            pdf={pdf}
+            name={`Предпросмотр ${kind === 'zni' ? 'ЗНИ' : 'АВК'}`}
+            onClose={() => setPdf(null)}
+          />
+        )}
+      </div>
+    </SettingsPage>
   )
 }

@@ -1,3 +1,4 @@
+import { SettingsPage, SettingsActions } from './settings-page'
 import { EscapeLayer, EscapeFilters } from '#/components/ui/escape-layer'
 import { formatCalendarDate } from './calendar-date'
 import { RowActionButton } from '#/components/ui/row-action'
@@ -2793,18 +2794,12 @@ export function QualitySettings({
     ),
     [notice, setNotice] = useState('')
   return (
-    <div className="grid gap-5">
-      <h3 className="text-lg font-semibold">
-        Входной контроль: реквизиты новых документов
-      </h3>
-      <p className="text-sm text-slate-500">
-        Изменение реквизитов здесь применяется только к новым ЗНИ. Уже
-        оформленные документы сохраняют свои значения.
-      </p>
-      <DetailsFields value={draft} onChange={setDraft} />
-      <div className="flex gap-3">
-        <Button
-          onClick={() => {
+    <SettingsPage
+      title="Реквизиты документов"
+      footer={
+        <SettingsActions
+          saveLabel="Сохранить реквизиты"
+          onSave={() => {
             try {
               onChange({
                 ...(value ?? emptyQualityWorkflow()),
@@ -2815,20 +2810,26 @@ export function QualitySettings({
               setNotice(message(cause))
             }
           }}
-        >
-          Сохранить реквизиты
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
+          onCancel={() => {
             setDraft(value?.defaults ?? { ...emptyQualityDefaults })
             setNotice('')
           }}
         >
-          Отменить изменения
-        </Button>
+          {notice && (
+            <p className="text-sm" role="status">
+              {notice}
+            </p>
+          )}
+        </SettingsActions>
+      }
+    >
+      <div className="grid gap-5">
+        <p className="text-sm text-slate-500">
+          Изменение реквизитов здесь применяется только к новым ЗНИ. Уже
+          оформленные документы сохраняют свои значения.
+        </p>
+        <DetailsFields value={draft} onChange={setDraft} />
       </div>
-      <p role="status">{notice}</p>
-    </div>
+    </SettingsPage>
   )
 }

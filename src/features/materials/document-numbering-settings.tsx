@@ -1,3 +1,4 @@
+import { SettingsPage, SettingsActions } from './settings-page'
 import { SelectField } from '#/components/ui/select-field'
 import { useState } from 'react'
 import { Button } from '#/components/ui/button'
@@ -53,100 +54,11 @@ export function DocumentNumberingSettings({
     }
   }
   return (
-    <section
-      className="grid content-start gap-5 rounded-lg border bg-white p-5"
-      aria-label="Нумерация документов"
-    >
-      <label className="grid gap-2 text-sm">
-        Документ
-        <SelectField
-          className="h-10 rounded-md border bg-white px-3"
-          value={kind}
-          onChange={(event) => {
-            setKind(event.target.value as DocumentKind)
-            setError('')
-          }}
-        >
-          {documentKinds.map((item) => (
-            <option key={item} value={item}>
-              {documentLabels[item]}
-            </option>
-          ))}
-        </SelectField>
-      </label>
-      <label className="grid gap-2 text-sm">
-        Шаблон номера
-        <Input
-          value={rule.pattern}
-          onChange={(event) => update({ pattern: event.target.value })}
-        />
-      </label>
-      <div className="flex flex-wrap gap-2" aria-label="Поля номера">
-        {numberTokens.map((token) => (
-          <Button
-            key={token}
-            size="sm"
-            variant="outline"
-            onClick={() => update({ pattern: rule.pattern + `{${token}}` })}
-          >
-            {token.charAt(0).toUpperCase() + token.slice(1)}
-          </Button>
-        ))}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="grid gap-2 text-sm">
-          Цифр в порядковом номере
-          <Input
-            type="number"
-            min="1"
-            max="9"
-            value={rule.padding}
-            onChange={(event) =>
-              update({ padding: Number(event.target.value) })
-            }
-          />
-        </label>
-        <label className="grid gap-2 text-sm">
-          Текущее значение счётчика
-          <div className="flex gap-2">
-            <Input
-              type="number"
-              min="0"
-              max="999999999"
-              value={rule.lastValue}
-              onChange={(event) =>
-                update({ lastValue: Number(event.target.value) })
-              }
-            />
-            <Button variant="outline" onClick={() => update({ lastValue: 0 })}>
-              Обнулить
-            </Button>
-          </div>
-        </label>
-      </div>
-      <div className="rounded-md bg-slate-50 p-4">
-        <div className="mb-1 text-xs text-slate-500">
-          Следующий номер · пример
-        </div>
-        <output className="break-words font-medium">{preview}</output>
-      </div>
-      <p className="text-sm text-slate-500">
-        Сохранённые номера не меняются. Занятые номера пропускаются. АПП и М-15
-        сохраняют номера заказчика.
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      )}
-      {saved && (
-        <p role="status" className="text-sm text-emerald-700">
-          Настройки нумерации применены.
-        </p>
-      )}
-      <div className="flex gap-2">
-        <Button
-          onClick={() => {
+    <SettingsPage
+      title="Нумерация документов"
+      footer={
+        <SettingsActions
+          onSave={() => {
             const result = documentNumberingSchema.safeParse(draft)
             if (!result.success) {
               setError(
@@ -166,20 +78,108 @@ export function DocumentNumberingSettings({
               )
             }
           }}
-        >
-          Сохранить
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
+          onCancel={() => {
             setDraft(value ?? initialNumbering(history))
             setError('')
             setSaved(false)
           }}
         >
-          Отменить изменения
-        </Button>
+          {' '}
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          {saved && (
+            <p role="status" className="text-sm text-emerald-700">
+              Настройки нумерации применены.
+            </p>
+          )}
+        </SettingsActions>
+      }
+    >
+      <div className="grid content-start gap-5">
+        <label className="grid gap-2 text-sm">
+          Документ
+          <SelectField
+            aria-label="Документ"
+            value={kind}
+            onChange={(event) => {
+              setKind(event.target.value as DocumentKind)
+              setError('')
+            }}
+          >
+            {documentKinds.map((item) => (
+              <option key={item} value={item}>
+                {documentLabels[item]}
+              </option>
+            ))}
+          </SelectField>
+        </label>
+        <label className="grid gap-2 text-sm">
+          Шаблон номера
+          <Input
+            value={rule.pattern}
+            onChange={(event) => update({ pattern: event.target.value })}
+          />
+        </label>
+        <div className="flex flex-wrap gap-2" aria-label="Поля номера">
+          {numberTokens.map((token) => (
+            <Button
+              key={token}
+              size="sm"
+              variant="outline"
+              onClick={() => update({ pattern: rule.pattern + `{${token}}` })}
+            >
+              {token.charAt(0).toUpperCase() + token.slice(1)}
+            </Button>
+          ))}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm">
+            Цифр в порядковом номере
+            <Input
+              type="number"
+              min="1"
+              max="9"
+              value={rule.padding}
+              onChange={(event) =>
+                update({ padding: Number(event.target.value) })
+              }
+            />
+          </label>
+          <label className="grid gap-2 text-sm">
+            Текущее значение счётчика
+            <div className="flex gap-2">
+              <Input
+                type="number"
+                min="0"
+                max="999999999"
+                value={rule.lastValue}
+                onChange={(event) =>
+                  update({ lastValue: Number(event.target.value) })
+                }
+              />
+              <Button
+                variant="outline"
+                onClick={() => update({ lastValue: 0 })}
+              >
+                Обнулить
+              </Button>
+            </div>
+          </label>
+        </div>
+        <div className="rounded-md bg-slate-50 p-4">
+          <div className="mb-1 text-xs text-slate-500">
+            Следующий номер · пример
+          </div>
+          <output className="break-words font-medium">{preview}</output>
+        </div>
+        <p className="text-sm text-slate-500">
+          Сохранённые номера не меняются. Занятые номера пропускаются. АПП и
+          М-15 сохраняют номера заказчика.
+        </p>
       </div>
-    </section>
+    </SettingsPage>
   )
 }

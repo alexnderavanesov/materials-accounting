@@ -1,3 +1,4 @@
+import { SettingsPage, SettingsActions } from './settings-page'
 import {
   EscapeLayer,
   EscapeFilters,
@@ -2302,7 +2303,7 @@ function ProjectWorkspaceContent({
     ),
   }
   const fillViewport =
-    section === 'database' || section === 'documents' || section === 'm15'
+    section === 'database' || section === 'documents' || section === 'm15' || section === 'settings'
   return (
     <ProjectAccountingContext value={{ projectChanges, stockTransfers }}>
       <DocumentNumberingContext value={numberingContext}>
@@ -14089,7 +14090,7 @@ function FormSection({
 }
 
 const userGuideUrl = '/guides/materials-user-guide.pdf'
-const GuidePreview = lazy(() => import('./request-print-preview'))
+const GuidePreview = lazy(() => import('./user-guide-preview'))
 
 function SettingsPanel({
   numbering,
@@ -14179,142 +14180,145 @@ function SettingsPanel({
   ]
   const activeSection = sections.find((section) => section.key === activeTab)
 
+  const tabs: Array<{ key: typeof activeTab; label: string }> = [
+    { key: 'numbering', label: 'Нумерация документов' },
+    { key: 'print', label: 'Шаблоны печати' },
+    { key: 'quality', label: 'Реквизиты документов' },
+    ...sections.map(({ key, shortLabel }) => ({ key, label: shortLabel })),
+    { key: 'guide', label: 'Руководство пользователя' },
+  ]
+  const templateTabs = (
+    <div
+      className="flex flex-wrap gap-2"
+      role="tablist"
+      aria-label="Шаблоны печати"
+    >
+      {(['request', 'zni', 'avk'] as const).map((kind) => (
+        <Button
+          role="tab"
+          aria-selected={printKind === kind}
+          key={kind}
+          variant={printKind === kind ? 'default' : 'outline'}
+          onClick={() => setPrintKind(kind)}
+        >
+          {kind === 'request'
+            ? 'Заявка на получение'
+            : kind === 'zni'
+              ? 'ЗНИ'
+              : 'АВК'}
+        </Button>
+      ))}
+    </div>
+  )
   return (
-    <section className="mt-5" aria-label="Настройки приложения">
-      <div className="grid grid-cols-1 gap-5">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
-          <div className="grid content-start gap-2 self-start rounded-md border border-stone-200 bg-stone-50/70 p-2 md:block">
-            <button
-              type="button"
-              className={`mb-2 w-full rounded-md px-3 py-3 text-left text-sm ${activeTab === 'numbering' ? 'bg-white font-medium shadow-sm' : 'text-stone-600 hover:bg-white'}`}
-              onClick={() => setActiveTab('numbering')}
-            >
-              Нумерация документов
-            </button>
-            <button
-              type="button"
-              className={`mb-2 w-full rounded-md px-3 py-3 text-left text-sm ${activeTab === 'print' ? 'bg-white font-medium text-stone-900 shadow-sm ring-1 ring-stone-200' : 'text-stone-600 hover:bg-white'}`}
-              onClick={() => setActiveTab('print')}
-            >
-              Шаблоны печати
-            </button>
-            <button
-              type="button"
-              className="mb-2 w-full rounded-md px-3 py-3 text-left text-sm hover:bg-white"
-              onClick={() => setActiveTab('quality')}
-            >
-              Реквизиты документов
-            </button>
-            {sections.map((section) => {
-              const active = activeTab === section.key
-
-              return (
-                <button
-                  key={section.key}
-                  className={`flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
-                    active
-                      ? 'bg-white text-stone-900 shadow-sm ring-1 ring-stone-200'
-                      : 'text-stone-600 hover:bg-white/70 hover:text-stone-900'
-                  }`}
-                  type="button"
-                  onClick={() => setActiveTab(section.key)}
-                >
-                  <span className="grid gap-0.5">
-                    <span className="font-medium">{section.shortLabel}</span>
-                  </span>
-                </button>
-              )
-            })}
-            <button
-              type="button"
-              aria-current={activeTab === 'guide' ? 'page' : undefined}
-              className={`mt-2 w-full rounded-md px-3 py-3 text-left text-sm ${activeTab === 'guide' ? 'bg-white font-medium text-stone-900 shadow-sm ring-1 ring-stone-200' : 'text-stone-600 hover:bg-white'}`}
-              onClick={() => setActiveTab('guide')}
-            >
-              Руководство пользователя
-            </button>
-          </div>
-
-          {activeTab === 'guide' ? (
-            <section className="grid min-w-0 content-start gap-4 self-start rounded-md border border-stone-200 bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-semibold">
-                  Руководство пользователя
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    className={buttonVariants()}
-                    href={userGuideUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <ExternalLink size={16} aria-hidden="true" />
-                    Открыть PDF<span className="sr-only"> в новой вкладке</span>
-                  </a>
-                  <a
-                    className={buttonVariants({ variant: 'outline' })}
-                    href={userGuideUrl}
-                    download="Руководство пользователя.pdf"
-                  >
-                    <Download size={16} aria-hidden="true" />
-                    Скачать PDF
-                  </a>
-                </div>
-              </div>
-              <div className="flex h-[72dvh] min-h-72 min-w-0 flex-col [&_canvas]:max-w-3xl">
-                <Suspense fallback={<p role="status">Загрузка руководства…</p>}>
-                  <GuidePreview url={userGuideUrl} />
-                </Suspense>
-              </div>
-            </section>
-          ) : activeTab === 'numbering' ? (
-            <DocumentNumberingSettings
-              value={numbering}
-              history={numberHistory}
-              onSave={onSaveNumbering}
-            />
-          ) : activeTab === 'quality' ? (
-            <QualitySettings
-              value={qualityWorkflow}
-              onChange={onChangeQualityWorkflow}
-            />
-          ) : activeTab === 'print' ? (
-            <div className="grid content-start gap-4 min-w-0">
-              <div
-                className="flex flex-wrap gap-2"
-                role="tablist"
-                aria-label="Шаблоны печати"
+    <section
+      aria-label="Настройки приложения"
+      className="mt-3 grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-3 md:grid-cols-[220px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]"
+    >
+      <nav
+        aria-label="Разделы настроек"
+        className="flex gap-1 overflow-x-auto rounded-md border border-stone-200 bg-white p-2 md:flex-col md:overflow-y-auto"
+      >
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            aria-current={activeTab === tab.key ? 'page' : undefined}
+            onClick={() => setActiveTab(tab.key)}
+            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-2.5 text-left text-sm md:whitespace-normal ${activeTab === tab.key ? 'bg-stone-100 font-semibold text-stone-950' : 'text-stone-600 hover:bg-stone-50'}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+      {activeTab === 'guide' ? (
+        <SettingsPage
+          title="Руководство пользователя"
+          fill
+          actions={
+            <div className="flex flex-wrap gap-2">
+              <a
+                className={buttonVariants()}
+                href={userGuideUrl}
+                target="_blank"
+                rel="noopener noreferrer"
               >
-                {(['request', 'zni', 'avk'] as const).map((kind) => (
-                  <Button
-                    role="tab"
-                    aria-selected={printKind === kind}
-                    key={kind}
-                    variant={printKind === kind ? 'default' : 'outline'}
-                    onClick={() => setPrintKind(kind)}
-                  >
-                    {kind === 'request'
-                      ? 'Заявка на получение'
-                      : kind === 'zni'
-                        ? 'ЗНИ'
-                        : 'АВК'}
-                  </Button>
-                ))}
-              </div>
-              {printKind === 'request' ? (
-                <RequestPrintSettings />
-              ) : (
-                <QualityPrintSettings key={printKind} kind={printKind} />
-              )}
+                <ExternalLink size={16} aria-hidden="true" />
+                Открыть PDF<span className="sr-only"> в новой вкладке</span>
+              </a>
+              <a
+                className={buttonVariants({ variant: 'outline' })}
+                href={userGuideUrl}
+                download="Руководство пользователя.pdf"
+              >
+                <Download size={16} aria-hidden="true" />
+                Скачать PDF
+              </a>
             </div>
-          ) : activeSection?.key === 'materialTypes' ? (
+          }
+        >
+          <Suspense fallback={<p role="status">Загрузка руководства…</p>}>
+            <GuidePreview url={userGuideUrl} />
+          </Suspense>
+        </SettingsPage>
+      ) : activeTab === 'numbering' ? (
+        <DocumentNumberingSettings
+          value={numbering}
+          history={numberHistory}
+          onSave={onSaveNumbering}
+        />
+      ) : activeTab === 'quality' ? (
+        <QualitySettings
+          value={qualityWorkflow}
+          onChange={onChangeQualityWorkflow}
+        />
+      ) : activeTab === 'print' ? (
+        printKind === 'request' ? (
+          <RequestPrintSettings toolbar={templateTabs} />
+        ) : (
+          <QualityPrintSettings
+            key={printKind}
+            kind={printKind}
+            toolbar={templateTabs}
+          />
+        )
+      ) : activeSection ? (
+        <SettingsPage
+          key={activeSection.key}
+          title={activeSection.label}
+          fill
+          footer={
+            <SettingsActions
+              onSave={() => {
+                onSave()
+                setSaved(true)
+              }}
+              onCancel={() => {
+                onDiscard()
+                setSaved(false)
+              }}
+            >
+              {error ? (
+                <span role="alert" className="text-sm text-red-700">
+                  {error}
+                </span>
+              ) : (
+                saved && (
+                  <span role="status" className="text-sm text-emerald-700">
+                    Настройки применены.
+                  </span>
+                )
+              )}
+            </SettingsActions>
+          }
+        >
+          {activeSection.key === 'materialTypes' ? (
             <MaterialTypeSettingsSection
               materialTypes={materialTypeSettings}
               onChange={onChangeMaterialTypeSettings}
             />
-          ) : activeSection ? (
+          ) : (
             <ReferenceSettingsSection
-              key={activeSection.key}
               id={activeSection.key}
               emptyText={activeSection.emptyText}
               label={activeSection.label}
@@ -14327,44 +14331,9 @@ function SettingsPanel({
                 )
               }
             />
-          ) : null}
-        </div>
-
-        {error && activeTab !== 'guide' ? (
-          <p
-            role="alert"
-            className="rounded-md border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-800"
-          >
-            {error}
-          </p>
-        ) : null}
-        {activeSection && (
-          <div className="flex items-center gap-2 border-t border-stone-200 pt-4">
-            <Button
-              onClick={() => {
-                onSave()
-                setSaved(true)
-              }}
-            >
-              Сохранить
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                onDiscard()
-                setSaved(false)
-              }}
-            >
-              Отменить изменения
-            </Button>
-            {saved && !error && (
-              <span role="status" className="text-sm text-emerald-700">
-                Настройки применены.
-              </span>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </SettingsPage>
+      ) : null}
     </section>
   )
 }
@@ -14391,16 +14360,14 @@ function MaterialTypeSettingsSection({
   }
 
   return (
-    <div className="grid min-w-0 content-start gap-4 rounded-md border border-stone-200 bg-white p-4">
+    <div className="flex min-h-64 flex-1 flex-col gap-3">
       <div>
-        <div className="text-base font-medium text-stone-900">
-          Тип материала
-        </div>
         <p className="mt-2 text-xs text-stone-500">
           Типов: {materialTypes.length}
         </p>
       </div>
       <OperationsGrid<MaterialTypeSetting>
+        fillHeight="paginated"
         id="settings:materialTypes"
         label="Справочник: Тип материала"
         rows={materialTypes}
@@ -14509,13 +14476,7 @@ function ReferenceSettingsSection({
   }
 
   return (
-    <div className="grid min-w-0 content-start gap-4 rounded-md border border-stone-200 bg-white p-4">
-      <div className="flex items-start gap-3">
-        <div>
-          <div className="text-base font-medium text-stone-900">{label}</div>
-        </div>
-      </div>
-
+    <div className="flex min-h-64 flex-1 flex-col gap-3">
       {readOnly ? (
         <div className="rounded-md border border-blue-100 bg-blue-50/70 px-3 py-2 text-sm leading-6 text-blue-900">
           Список доступен только для просмотра.
@@ -14568,6 +14529,7 @@ function ReferenceSettingsSection({
       ) : null}
 
       <OperationsGrid<string>
+        fillHeight="paginated"
         id={`settings:${id}`}
         label={`Справочник: ${label}`}
         rows={values}

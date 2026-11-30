@@ -124,14 +124,14 @@ export function OperationsGrid<T>({
   /** Expanded tables use page scrolling; large documents retain pagination. */
   pageScroll?: boolean
   /** Main section table fills the available viewport with virtual row scrolling. */
-  fillHeight?: boolean
+  fillHeight?: boolean | 'paginated'
 }) {
   const { mode } = useOperationDisplay()
   const plain = mode === 'table' && !baseColumns.some((column) => column.onEdit)
   const id = plain ? `${baseId}:table` : baseId
   const pagination =
     !plain &&
-    !fillHeight &&
+    (!fillHeight || fillHeight === 'paginated') &&
     (requestedPagination || (pageScroll && rows.length > 100))
   const scrollWithPage = pageScroll && !plain && !fillHeight
   const columns = useMemo(
