@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {
   EventBus,
@@ -12,6 +13,49 @@ import { Button } from '#/components/ui/button'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
+// The stock link service focuses a text layer when it next renders, which can
+// steal focus and scroll back to an old destination after the reader moves on.
+class GuideLinkService extends PDFLinkService {
+  declare pdfDocument: PDFDocumentProxy | null
+  declare pdfViewer: PDFViewer | null
+
+  override async goToDestination(destination: string | Array<unknown>) {
+    const pdf = this.pdfDocument
+    const viewer = this.pdfViewer
+    if (!pdf || !viewer) return
+    const target =
+      typeof destination === 'string'
+        ? await pdf.getDestination(destination)
+        : destination
+    if (!target?.length) return
+    const ref: unknown = target[0]
+    let pageNumber: number
+    if (typeof ref === 'number') {
+      pageNumber = ref + 1
+    } else if (
+      ref &&
+      typeof ref === 'object' &&
+      'num' in ref &&
+      typeof ref.num === 'number' &&
+      'gen' in ref &&
+      typeof ref.gen === 'number'
+    ) {
+      const pageRef = { num: ref.num, gen: ref.gen }
+      pageNumber =
+        pdf.cachedPageNumber(pageRef) ?? (await pdf.getPageIndex(pageRef)) + 1
+    } else {
+      return
+    }
+    if (this.pdfDocument !== pdf) return
+    viewer.container.focus({ preventScroll: true })
+    viewer.scrollPageIntoView({
+      pageNumber,
+      destArray: target,
+      ignoreDestinationZoom: true,
+    })
+  }
+}
+
 export default function UserGuidePreview({ url }: { url: string }) {
   const container = useRef<HTMLDivElement>(null)
   const viewer = useRef<PDFViewer | null>(null)
@@ -23,7 +67,7 @@ export default function UserGuidePreview({ url }: { url: string }) {
     if (!container.current) return
     const abort = new AbortController()
     const eventBus = new EventBus()
-    const linkService = new PDFLinkService({
+    const linkService = new GuideLinkService({
       eventBus,
       externalLinkTarget: LinkTarget.BLANK,
       ignoreDestinationZoom: true,
