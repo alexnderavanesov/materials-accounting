@@ -1,6 +1,7 @@
 import { formatCalendarDate } from './calendar-date'
 import { z } from 'zod'
 import { recalculateRequestAlternatives } from './domain'
+import { getProjectLineId } from './project-material-data'
 import type { WorkspaceSnapshot } from './workspace-snapshot'
 import type { PrintData } from './request-print'
 
@@ -30,6 +31,7 @@ const lineSchema = z.object({
   category: text,
   projectMaterialName: z.string().nullable().optional(),
   materialId: z.string().nullable().optional(),
+  orderCode: z.string().nullable().optional(),
   normativeDocument: z.string().nullable().optional(),
   unitWeight: z.number().nullable().optional(),
   alternativeUnit: z.string().nullable().optional(),
@@ -56,25 +58,7 @@ export function buildRequestPrintData(
       'В заявке некорректные данные. Проверьте реквизиты и количества.',
     )
   const lines = workspace.lines.map((raw) => lineSchema.parse(raw))
-  const lineById = new Map(
-    lines.map((line) => [
-      line.id ??
-        [
-          line.projectMaterialName ?? '',
-          line.materialType ?? line.category,
-          line.materialId ?? '',
-          line.normativeDocument ?? '',
-          line.unit,
-          line.material,
-          line.unitWeight ?? '',
-          line.alternativeUnit ?? '',
-          line.alternativeUnitFactor ?? '',
-        ]
-          .join('|')
-          .toLocaleLowerCase('ru'),
-      line,
-    ]),
-  )
+  const lineById = new Map(lines.map((line) => [getProjectLineId(line), line]))
   const requests = recalculateRequestAlternatives(result.data, lines)
   const first = requests[0]!
   const unique = (values: Array<string>) =>
@@ -109,6 +93,7 @@ export function buildRequestPrintData(
         quantity: entry.quantity,
         altUnit: entry.altUnit,
         altQuantity: entry.altQuantity,
+        orderCode: line?.orderCode ?? null,
         cipher: entry.cipher,
         note: entry.note,
       }

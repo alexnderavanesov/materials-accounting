@@ -1342,7 +1342,7 @@ describe('compact issue selection', () => {
     fireEvent.click(
       within(dialog).getByRole('button', { name: 'Убрать из выдачи: Альфа' }),
     )
-    expect(api.getDisplayedRowCount()).toBe(0)
+    await waitFor(() => expect(api.getDisplayedRowCount()).toBe(0))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Закрыть' }))
     dialog = openIssue()
     api = await operationGridApi('issue-selection')
@@ -1686,6 +1686,78 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('uses millimeters in the request picker, saved request and receipt, including a noisy legacy balance', async () => {
+  const workspace = conversionWorkspace()
+  workspace.lines[0]!.plannedQuantity = 1725.59999999999
+  workspace.materialRequests = []
+  const view = mount(workspace)
+  const request = await openRequest()
+  const picker = within(request).getByRole('region', {
+    name: 'Список материалов заявки',
+  })
+  for (const column of [
+    'cipherQuantity',
+    'projectQuantity',
+    'remainingQuantity',
+  ]) {
+    expect(
+      picker
+        .querySelector(`.ag-row [col-id="${column}"]`)
+        ?.textContent.replace(/\s/g, ''),
+    ).toBe(column === 'remainingQuantity' ? '1725,6' : '1725,6м')
+  }
+  const input = within(request).getByLabelText<HTMLInputElement>(
+    'Количество по заявке, м',
+  )
+  changeField(input, { target: { value: '1725,6004' } })
+  fireEvent.blur(input)
+  expect(input.value).toBe('1725,6')
+  reviewWorkflow(request)
+  fireEvent.click(
+    within(request).getByRole('button', { name: 'Сохранить заявку' }),
+  )
+  await waitFor(() =>
+    expect(lastSaved().materialRequests[0]).toMatchObject({
+      quantity: 1725.6,
+      altQuantity: 4314,
+    }),
+  )
+  expect(lastSaved().lines[0]!.plannedQuantity).toBe(1725.59999999999)
+  view.unmount()
+
+  const previous = conversionWorkspace()
+  previous.materialRequests[0]!.quantity = 1.23499999999
+  mount(previous)
+  const receipt = await openReceipt()
+  changeField(within(receipt).getByLabelText('Номер АПП'), {
+    target: { value: 'АПП-1' },
+  })
+  changeField(within(receipt).getByLabelText('Дата АПП'), {
+    target: { value: localDateInputValue() },
+  })
+  const received = within(receipt).getByLabelText<HTMLInputElement>(
+    'Поступило: Альфа, м',
+  )
+  changeField(received, { target: { value: '1.2345' } })
+  fireEvent.blur(received)
+  expect(received.value).toBe('1,235')
+  expect(
+    within(receipt).queryByRole('button', { name: 'Согласовать превышение' }),
+  ).toBeNull()
+  reviewWorkflow(receipt)
+  expect(within(receipt).getByText('Получено: 1,235 м')).toBeTruthy()
+  fireEvent.click(
+    within(receipt).getByRole('button', { name: 'Сохранить получение' }),
+  )
+  await waitFor(() =>
+    expect(lastSaved().materialReceipts[0]).toMatchObject({
+      quantity: 1.235,
+      altQuantity: 3.0875,
+    }),
+  )
+  expect(() => validateQualityWorkspace(lastSaved(), previous)).not.toThrow()
+})
+
 it('approves receipt excess explicitly, resets changed quantities and preserves approval on reload', async () => {
   const workspace = conversionWorkspace()
   let view = mount(workspace)
@@ -1767,6 +1839,50 @@ it('approves receipt excess explicitly, resets changed quantities and preserves 
   )
   expect(saveProjectWorkspaceSnapshot).toHaveBeenCalledTimes(1)
   view.unmount()
+})
+
+it('keeps same-cipher order positions separate in the grid, search and material passport', async () => {
+  const workspace = base()
+  workspace.lines = ['0017', '0018'].map((orderCode, index) => ({
+    ...workspace.lines[0]!,
+    id: `order-line-${index}`,
+    materialType: 'Оборудование',
+    category: 'Оборудование',
+    orderCode,
+  }))
+  mount(workspace)
+  fireEvent.click(screen.getByRole('button', { name: 'Проектная база' }))
+  const api = await projectGridApi()
+  expect(api.getDisplayedRowCount()).toBe(2)
+  changeField(screen.getByRole('textbox', { name: 'Поиск в проектной базе' }), {
+    target: { value: '0018' },
+  })
+  await waitFor(() => expect(api.getDisplayedRowCount()).toBe(1))
+  expect((await gridCell('Альфа', 'orderCode')).textContent).toBe('0018')
+  await editGridMaterial('Альфа')
+  const passport = screen.getByRole('dialog')
+  const input = within(passport).getByRole<HTMLInputElement>('textbox', {
+    name: 'Код заказа',
+  })
+  expect(input.value).toBe('0018')
+  changeField(input, { target: { value: '0018-А' } })
+  fireEvent.click(within(passport).getByRole('button', { name: 'Сохранить' }))
+  await saveProjectEdits()
+  await waitFor(() => expect(saveProjectWorkspaceSnapshot).toHaveBeenCalled())
+  expect(lastSaved().lines).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: 'order-line-0',
+        orderCode: '0017',
+        plannedQuantity: 10,
+      }),
+      expect.objectContaining({
+        id: 'order-line-1',
+        orderCode: '0018-А',
+        plannedQuantity: 10,
+      }),
+    ]),
+  )
 })
 
 it('exports the filtered view from the Excel menu while the full export keeps every material', async () => {
@@ -5258,7 +5374,7 @@ describe('workspace user workflows', () => {
     expect(within(table).getByRole('gridcell', { name: 'Бета' })).toBeTruthy()
     expect(
       getGridApi('project-materials')!.getAllDisplayedColumns(),
-    ).toHaveLength(12)
+    ).toHaveLength(13)
     fireEvent.click(
       within(settings).getByRole('checkbox', { name: 'Выбрать все столбцы' }),
     )
@@ -5274,7 +5390,7 @@ describe('workspace user workflows', () => {
     )
     expect(
       getGridApi('project-materials')!.getAllDisplayedColumns(),
-    ).toHaveLength(12)
+    ).toHaveLength(13)
     await closeProjectColumnChooser(settings)
     expect(screen.queryByRole('dialog', { name: 'Выбрать столбцы' })).toBeNull()
     expect(saveProjectWorkspaceSnapshot).not.toHaveBeenCalled()

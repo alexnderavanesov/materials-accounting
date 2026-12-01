@@ -1,3 +1,4 @@
+import { formatMaterialQuantity } from './material-quantity'
 import { formatCalendarDate } from './calendar-date'
 import { receiptDocumentLabel } from './receipt-documents'
 import type { ReceiptDocument } from './receipt-documents'
@@ -32,7 +33,9 @@ export function ReceiptReview({
               {app ? receiptDocumentLabel(app) : 'Укажите АПП'}
             </p>
             <p className="text-sm">
-              Получено: {receipt.quantity} {receipt.projectUnit}
+              Получено:{' '}
+              {formatMaterialQuantity(receipt.quantity, receipt.projectUnit)}{' '}
+              {receipt.projectUnit}
             </p>
           </section>
         )

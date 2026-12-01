@@ -66,6 +66,7 @@ describe('materials Excel import', () => {
     const values = {
       'Тип материала': 'Трубы',
       'Наименование по проекту': 'Труба 23х7',
+      'Код заказа': '0017',
       'Ед. изм.': 'м',
       Шифр: 'ТКМ-5',
       Количество: 2.5,
@@ -78,9 +79,11 @@ describe('materials Excel import', () => {
       parseProjectMaterialsWorkbook(await workbook.xlsx.writeBuffer()),
     )
     expect(draft.summary.errorRows).toBe(0)
+    expect(sheet.getColumn(headers.indexOf('Код заказа')).numFmt).toBe('@')
     expect(draft.rows).toHaveLength(1)
     expect(draft.rows[0]).toMatchObject({
       cipher: 'ТКМ-5',
+      orderCode: '0017',
       projectMaterialName: 'Труба 23х7',
       quantity: 2.5,
       unit: 'м',
@@ -107,9 +110,13 @@ describe('materials Excel import', () => {
       expect(headers).toContain(header)
       sheet.getRow(2).getCell(headers.indexOf(header)).value = value
     }
+    const code = sheet.getRow(2).getCell(headers.indexOf('Код заказа'))
+    code.value = 42
+    code.numFmt = '00000'
     const draft = validateImportDraft(
       parseProjectMaterialsWorkbook(await workbook.xlsx.writeBuffer()),
     )
+    expect(draft.rows.map((row) => row.orderCode)).toEqual(['00042', '00042'])
     expect(draft.summary.errorRows).toBe(0)
     expect(
       draft.rows.map(({ cipher, quantity }) => ({ cipher, quantity })),
@@ -154,6 +161,37 @@ describe('materials Excel import', () => {
     ).toEqual([
       { unit: 'кг', factor: 2.5, quantity: 3 },
       { unit: 'кг', factor: 4, quantity: 3 },
+    ])
+  })
+  it('round-trips separate order codes for the same material and cipher', async () => {
+    const positions = ['', '0017', 'ЗК-02'].map((orderCode, index) => ({
+      project: 'Объект',
+      category: 'Трубы',
+      cipher: 'ТК1',
+      material: 'Сталь',
+      projectMaterialName: 'Труба',
+      unit: 'м',
+      orderCode,
+      plannedQuantity: index + 1,
+      requested: 0,
+      received: 0,
+      qcPending: 0,
+      accepted: 0,
+      issued: 0,
+      returned: 0,
+      writtenOff: 0,
+    }))
+    const buffer = await createProjectMaterialsExportWorkbook(
+      positions,
+      ['ТК1'],
+      [],
+    )
+    const draft = validateImportDraft(parseProjectMaterialsWorkbook(buffer))
+    expect(draft.summary.duplicateRows).toBe(0)
+    expect(draft.rows.map((row) => [row.orderCode, row.quantity])).toEqual([
+      ['', 1],
+      ['0017', 2],
+      ['ЗК-02', 3],
     ])
   })
   it('generates request formulas from the material conversion', async () => {
@@ -210,6 +248,10 @@ describe('materials Excel import', () => {
     const book = new ExcelJS.Workbook()
     await book.xlsx.load(buffer)
     const sheet = book.getWorksheet('Заявка')!
+    expect(sheet).toMatchObject({
+      autoFilter: 'A5:M7',
+      sheetProtection: { sheet: true, autoFilter: true },
+    })
     expect([sheet.getCell('M6').value, sheet.getCell('M7').value]).toEqual([
       'Трубы',
       'Детали',

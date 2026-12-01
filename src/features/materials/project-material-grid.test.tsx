@@ -31,6 +31,7 @@ const fixture = (): MaterialMatrixRow[] =>
     lineIds: [`line-${i}`],
     material: 'Сталь',
     materialId: '',
+    orderCode: i === 0 ? '0017' : 'ЗК-02',
     projectMaterialName: name,
     changeNumber: '',
     materialType: 'Труба',
@@ -44,8 +45,12 @@ const fixture = (): MaterialMatrixRow[] =>
     cipherLineIds: { ТЕСТ: `line-${i}` },
   }))
 const updated = vi.fn()
-function Harness() {
-  const [rows, setRows] = useState(fixture)
+function Harness({
+  initialRows = fixture(),
+}: {
+  initialRows?: MaterialMatrixRow[]
+}) {
+  const [rows, setRows] = useState(initialRows)
   const [hidden, setHidden] = useState<string[]>([])
   return (
     <ProjectMaterialGrid
@@ -176,6 +181,18 @@ describe('project AG Grid integration', () => {
     )
     expect(updated).not.toHaveBeenCalled()
   })
+  it('shows legacy meter amounts without floating point tails and commits edits to the nearest millimeter', async () => {
+    const rows = fixture()
+    rows[0]!.cipherQuantities.ТЕСТ = 1725.600000000001
+    render(<Harness initialRows={rows} />)
+    const cell = await gridCell('Альфа', 'cipher:ТЕСТ')
+    expect(cell.textContent.replace(/\s/g, '')).toBe('1725,6')
+    expect(updated).not.toHaveBeenCalled()
+    await editGridQuantity('Альфа', 'ТЕСТ', '9,8765')
+    await waitFor(() =>
+      expect(updated).toHaveBeenLastCalledWith('Альфа', 'ТЕСТ', 9.877),
+    )
+  })
   it('commits a decimal once, cancels with Escape, blocks invalid values and lets blank clear the quantity', async () => {
     render(<Harness />)
     await editGridQuantity('Альфа', 'ТЕСТ', '2,75')
@@ -252,6 +269,7 @@ describe('project AG Grid integration', () => {
     const blob = api.getDataAsExcel({
       columnKeys: [
         'projectMaterialName',
+        'orderCode',
         'unitWeight',
         'alternativeUnitFactor',
         'cipher:ТЕСТ',
@@ -269,6 +287,7 @@ describe('project AG Grid integration', () => {
     expect(workbook.worksheets[0]!.getRow(2).values).toEqual([
       undefined,
       'Альфа',
+      '0017',
       1.5,
       2.5,
       10,

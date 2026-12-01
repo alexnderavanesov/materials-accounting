@@ -1,7 +1,8 @@
 import { validateImportDraft } from './domain'
 import {
   buildIdentityLineFromImport,
-  getMaterialIdentityKey,
+  getProjectMaterialKey,
+  resolveImportOrderCodes,
 } from './project-material-data'
 import { positionLine, projectPosition } from './project-changes'
 import type { ImportRowInput } from './types'
@@ -17,7 +18,9 @@ export function importProjectRevision(
 ) {
   const draft = validateImportDraft(rows)
   if (!draft.rows.length) throw new Error('В файле нет позиций.')
-  const invalid = draft.rows.find(
+  const currentLines = current.map(positionLine)
+  const importedRows = resolveImportOrderCodes(draft.rows, currentLines)
+  const invalid = importedRows.find(
     (row) => row.errors.length || row.cipher !== cipher,
   )
   if (invalid)
@@ -25,7 +28,7 @@ export function importProjectRevision(
       `Строка ${invalid.rowNumber}: ${invalid.errors.join('; ') || 'шифр отличается от выбранного'}.`,
     )
   const existing = new Map(
-    current.map((row) => [getMaterialIdentityKey(positionLine(row)), row]),
+    currentLines.map((line) => [getProjectMaterialKey(line), line.id!]),
   )
   const matched = new Set<string>()
   const result = new Map(
@@ -34,18 +37,17 @@ export function importProjectRevision(
       mode === 'full' ? { ...row, plannedQuantity: 0 } : row,
     ]),
   )
-  for (const row of draft.rows) {
+  for (const row of importedRows) {
     const line = { ...buildIdentityLineFromImport(row), project, cipher }
-    const identity = getMaterialIdentityKey(line)
+    const identity = getProjectMaterialKey(line)
     if (matched.has(identity))
       throw new Error(
         `Строка ${row.rowNumber}: материал повторяется в файле. Объедините количества перед импортом.`,
       )
     matched.add(identity)
-    const old = existing.get(identity)
     const position = projectPosition({
       ...line,
-      id: old?.id ?? crypto.randomUUID(),
+      id: existing.get(identity) ?? crypto.randomUUID(),
     })
     result.set(position.id, position)
   }

@@ -1,3 +1,4 @@
+import { roundMaterialQuantity } from './material-quantity'
 import { formatCalendarDate, normalizeCalendarDate } from './calendar-date'
 import type { M15Reconciliation } from './m15-reconciliation'
 import { effectiveRequestQuantity } from './project-change-types'
@@ -2089,15 +2090,19 @@ export function validateQualityWorkspace(
         oldRequest.quantity !== request.quantity ||
         !same(oldRequest.projectCancellations, request.projectCancellations) ||
         changedRequests.has(request.id)
+      const unit = String(request.projectUnit ?? '')
       if (
         changed &&
-        (totals.get(String(request.id)) ?? 0) >
-          effectiveRequestQuantity({
-            quantity: Number(request.quantity),
-            projectCancellations: request.projectCancellations as
-              | RequestCancellation[]
-              | undefined,
-          })
+        roundMaterialQuantity(totals.get(String(request.id)) ?? 0, unit) >
+          roundMaterialQuantity(
+            effectiveRequestQuantity({
+              quantity: Number(request.quantity),
+              projectCancellations: request.projectCancellations as
+                | RequestCancellation[]
+                | undefined,
+            }),
+            unit,
+          )
       )
         fail('Поступления за вычетом возвратов превышают количество по заявке.')
     }

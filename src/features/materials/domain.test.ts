@@ -11,6 +11,25 @@ import {
 } from './domain'
 
 describe('materials domain', () => {
+  it('rounds imported meter quantities only, retaining the precision of weights, factors and other units', () => {
+    const material = {
+      cipher: 'ТК-1',
+      projectMaterialName: 'Труба',
+      quantity: '1,2345',
+      unitWeight: 0.123456,
+      alternativeUnit: 'кг',
+      alternativeUnitFactor: 0.123456,
+    }
+    const { rows } = validateImportDraft(
+      ['м', 'т', 'м²'].map((unit) => ({ ...material, unit })),
+    )
+    expect(rows.map((row) => row.quantity)).toEqual([1.235, 1.2345, 1.2345])
+    expect(rows[0]).toMatchObject({
+      unitWeight: 0.123456,
+      alternativeUnitFactor: 0.123456,
+      errors: [],
+    })
+  })
   it('uses each operation quantity, remembers its base unit and never guesses a factor from totals', () => {
     const line = {
       id: 'line',

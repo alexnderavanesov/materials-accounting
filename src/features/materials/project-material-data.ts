@@ -1,12 +1,13 @@
 import type { NormalizedImportRow, SubobjectMaterialMetric } from './types'
 
 const materialImportKey = (line: SubobjectMaterialMetric) =>
-  JSON.stringify([getMaterialIdentityKey(line), line.cipher])
+  JSON.stringify([getProjectMaterialKey(line), line.cipher])
 
 function materialImportValues(line: SubobjectMaterialMetric) {
   return {
     category: line.category,
     materialId: line.materialId,
+    orderCode: line.orderCode,
     projectMaterialName: line.projectMaterialName,
     changeNumber: line.changeNumber,
     materialType: line.materialType,
@@ -24,6 +25,7 @@ type MaterialImportField = keyof ReturnType<typeof materialImportValues>
 const materialImportLabels: Record<MaterialImportField, string> = {
   category: 'Категория',
   materialId: 'Код материала',
+  orderCode: 'Код заказа',
   projectMaterialName: 'Наименование по проекту',
   changeNumber: 'Номер изменения',
   materialType: 'Тип материала',
@@ -59,9 +61,11 @@ export function previewMaterialImportRows(
   for (const line of current) {
     const key = materialImportKey(line)
     if (!existing.has(key)) existing.set(key, line)
-    materials.add(getMaterialIdentityKey(line))
+    materials.add(getProjectMaterialKey(line))
   }
-  const imported = importRows.map(buildIdentityLineFromImport)
+  const imported = resolveImportOrderCodes(importRows, current).map(
+    buildIdentityLineFromImport,
+  )
   const lastRows = new Map<string, number>()
   imported.forEach((line, index) =>
     lastRows.set(materialImportKey(line), index),
@@ -75,7 +79,7 @@ export function previewMaterialImportRows(
     const fields = Object.keys(values) as Array<MaterialImportField>
     return {
       existing: Boolean(previous),
-      existingMaterial: materials.has(getMaterialIdentityKey(line)),
+      existingMaterial: materials.has(getProjectMaterialKey(line)),
       supersededBy:
         lastIndex === index ? null : importRows[lastIndex]!.rowNumber,
       changes: previous
@@ -102,7 +106,8 @@ export function applyMaterialImportRows(
     if (!indexes.has(key)) indexes.set(key, index)
   })
 
-  for (const row of importRows) {
+  for (const row of resolveImportOrderCodes(importRows, current)) {
+    if (row.errors.length) throw new Error(row.errors.join('; '))
     const importedLine = buildIdentityLineFromImport(row)
     const importedKey = materialImportKey(importedLine)
     const existingIndex = indexes.get(importedKey) ?? -1
@@ -140,6 +145,7 @@ export function buildIdentityLineFromImport(
     cipher: row.cipher,
     category: row.materialType || row.category || 'Материалы',
     materialId: row.materialId,
+    orderCode: row.orderCode,
     projectMaterialName: row.projectMaterialName,
     changeNumber: row.changeNumber,
     materialType: row.materialType,
@@ -181,11 +187,75 @@ export function withStableId(
       ]
         .join('-')
         .toLocaleLowerCase('ru')
-        .replace(/\s+/g, '-'),
+        .replace(/\s+/g, '-') +
+        (line.orderCode ? `#${encodeURIComponent(line.orderCode)}` : ''),
   }
 }
 
-export function getMaterialIdentityKey(line: SubobjectMaterialMetric) {
+type MaterialIdentity = Pick<
+  SubobjectMaterialMetric,
+  | 'id'
+  | 'projectMaterialName'
+  | 'materialType'
+  | 'category'
+  | 'materialId'
+  | 'normativeDocument'
+  | 'unit'
+  | 'material'
+  | 'unitWeight'
+  | 'alternativeUnit'
+  | 'alternativeUnitFactor'
+  | 'orderCode'
+>
+
+export function getProjectLineId(line: MaterialIdentity) {
+  return (
+    line.id ??
+    (line.orderCode
+      ? getProjectMaterialKey(line)
+      : getMaterialIdentityKey(line))
+  )
+}
+
+export function getProjectMaterialKey(line: MaterialIdentity) {
+  return JSON.stringify([getMaterialIdentityKey(line), line.orderCode ?? ''])
+}
+
+// Legacy files have no order-code column. Match only when the material has one possible order.
+export function resolveImportOrderCodes(
+  rows: NormalizedImportRow[],
+  current: SubobjectMaterialMetric[],
+) {
+  if (
+    !rows.some((row) => row.orderCode === undefined) ||
+    !current.some((line) => line.orderCode)
+  )
+    return rows
+  const key = (line: SubobjectMaterialMetric) =>
+    JSON.stringify([line.cipher, getMaterialIdentityKey(line)])
+  const codes = new Map<string, Set<string>>()
+  for (const line of current) {
+    const identity = key(line)
+    const group = codes.get(identity) ?? new Set<string>()
+    group.add(line.orderCode ?? '')
+    codes.set(identity, group)
+  }
+  return rows.map((row) => {
+    if (row.orderCode !== undefined) return row
+    const group = codes.get(key(buildIdentityLineFromImport(row)))
+    if (!group) return row
+    if (group.size === 1) return { ...row, orderCode: [...group][0] }
+    return {
+      ...row,
+      errors: [
+        ...row.errors,
+        'У материала в этом шифре несколько заказов. Добавьте в Excel столбец «Код заказа» и укажите нужный код.',
+      ],
+    }
+  })
+}
+
+export function getMaterialIdentityKey(line: MaterialIdentity) {
   return [
     line.projectMaterialName ?? '',
     line.materialType ?? line.category,

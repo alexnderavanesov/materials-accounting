@@ -1,5 +1,8 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ColDef, GridApi, ICellRendererParams } from 'ag-grid-community'
+import { MaterialQuantityInput } from './material-quantity-input'
+import { formatMaterialQuantity } from './material-quantity'
+import type { KeyboardEvent } from 'react'
 import { Input } from '#/components/ui/input'
 import { MaterialsGridView, materialsGridTheme } from './materials-grid'
 import { materialsColumnFilter } from './materials-column-filter'
@@ -44,11 +47,8 @@ type CellProps = ICellRendererParams<RequestMaterialRow> & {
   field: DraftField
 }
 const gridId = 'request-material-picker'
-const numberFormat = new Intl.NumberFormat('ru-RU', {
-  maximumFractionDigits: 12,
-})
-const format = (value: number | null) =>
-  value === null ? '—' : numberFormat.format(value)
+const format = (value: number | null, unit?: string) =>
+  value == null ? '—' : formatMaterialQuantity(value, unit)
 
 function focusInput(
   api: GridApi<RequestMaterialRow>,
@@ -71,53 +71,57 @@ function focusInput(
 
 function DraftCell({ data, field, actions, api, node, eGridCell }: CellProps) {
   if (!data?.inScope) return <span className="text-slate-400">—</span>
-  return (
+  function navigate(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Tab' && event.key !== 'Enter') return
+    const index = node.rowIndex
+    if (index === null) return
+    const backwards = event.shiftKey
+    const nextField =
+      event.key === 'Enter' ? field : backwards ? 'quantity' : 'note'
+    const sameRow =
+      event.key === 'Tab' &&
+      (backwards ? field === 'note' : field === 'quantity')
+    const nextIndex = sameRow ? index : index + (backwards ? -1 : 1)
+    if (!api.getDisplayedRowAtIndex(nextIndex)?.data?.inScope) return
+    event.preventDefault()
+    event.stopPropagation()
+    focusInput(
+      api,
+      eGridCell.closest('.ag-root'),
+      nextIndex,
+      sameRow
+        ? nextField
+        : event.key === 'Enter'
+          ? field
+          : backwards
+            ? 'note'
+            : 'quantity',
+    )
+  }
+  const inputProps = {
+    className: 'request-material-input',
+    tabIndex: -1,
+    onKeyDown: navigate,
+  }
+  return field === 'quantity' ? (
+    <MaterialQuantityInput
+      {...inputProps}
+      aria-label={`Количество по заявке, ${data.unit}`}
+      aria-invalid={parseProjectQuantity(data.quantity) === null || undefined}
+      placeholder="0"
+      value={data.quantity}
+      unit={data.unit}
+      onValueChange={(value) => actions.current.onUpdate(data.id, field, value)}
+    />
+  ) : (
     <Input
-      className="request-material-input"
-      aria-label={
-        field === 'quantity'
-          ? `Количество по заявке, ${data.unit}`
-          : 'Примечание'
-      }
-      aria-invalid={
-        (field === 'quantity' &&
-          parseProjectQuantity(data.quantity) === null) ||
-        undefined
-      }
-      inputMode={field === 'quantity' ? 'decimal' : undefined}
-      placeholder={field === 'quantity' ? '0' : 'Примечание'}
-      value={data[field]}
-      tabIndex={-1}
+      {...inputProps}
+      aria-label="Примечание"
+      placeholder="Примечание"
+      value={data.note}
       onChange={(event) =>
         actions.current.onUpdate(data.id, field, event.target.value)
       }
-      onKeyDown={(event) => {
-        if (event.key !== 'Tab' && event.key !== 'Enter') return
-        const index = node.rowIndex
-        if (index === null) return
-        const backwards = event.shiftKey
-        const nextField =
-          event.key === 'Enter' ? field : backwards ? 'quantity' : 'note'
-        const sameRow =
-          event.key === 'Tab' &&
-          (backwards ? field === 'note' : field === 'quantity')
-        const nextIndex = sameRow ? index : index + (backwards ? -1 : 1)
-        if (!api.getDisplayedRowAtIndex(nextIndex)?.data?.inScope) return
-        event.preventDefault()
-        event.stopPropagation()
-        focusInput(
-          api,
-          eGridCell.closest('.ag-root'),
-          nextIndex,
-          sameRow
-            ? nextField
-            : event.key === 'Enter'
-              ? field
-              : backwards
-                ? 'note'
-                : 'quantity',
-        )
-      }}
     />
   )
 }
@@ -224,14 +228,16 @@ export function RequestMaterialsGrid({
         initialWidth: 140,
         cellClass: 'request-material-number',
         valueFormatter: ({ value, data }) =>
-          data?.deleted ? 'удален' : `${format(value)} ${data?.unit ?? ''}`,
+          data?.deleted
+            ? 'удален'
+            : `${format(value, data?.unit)} ${data?.unit ?? ''}`,
       },
       {
         field: 'remainingQuantity',
         headerName: 'Остаток к заявке',
         initialWidth: 145,
         cellClass: 'request-material-number',
-        valueFormatter: ({ value }) => format(value),
+        valueFormatter: ({ value, data }) => format(value, data?.unit),
       },
       {
         field: 'normativeDocument',
@@ -257,7 +263,9 @@ export function RequestMaterialsGrid({
         initialWidth: 140,
         cellClass: 'request-material-number',
         valueFormatter: ({ value, data }) =>
-          data?.deleted ? 'удален' : `${format(value)} ${data?.unit ?? ''}`,
+          data?.deleted
+            ? 'удален'
+            : `${format(value, data?.unit)} ${data?.unit ?? ''}`,
       },
       ...(hasAlternative
         ? [
@@ -273,7 +281,8 @@ export function RequestMaterialsGrid({
                   '—'
                 ) : (
                   <output aria-label="Количество в альтернативной единице">
-                    {format(data.alternativeQuantity)} {data.alternativeUnit}
+                    {format(data.alternativeQuantity, data.alternativeUnit)}{' '}
+                    {data.alternativeUnit}
                   </output>
                 ),
               valueFormatter: ({
@@ -285,7 +294,7 @@ export function RequestMaterialsGrid({
               }) =>
                 value == null
                   ? ''
-                  : `${format(value)} ${data?.alternativeUnit ?? ''}`,
+                  : `${format(value, data?.alternativeUnit)} ${data?.alternativeUnit ?? ''}`,
             },
           ]
         : []),
@@ -350,8 +359,8 @@ export function RequestMaterialsGrid({
             autoHeaderHeight: true,
             cellDataType: false,
             suppressHeaderMenuButton: true,
-            tooltipValueGetter: ({ value }) =>
-              value == null ? '' : String(value),
+            tooltipValueGetter: ({ value, valueFormatted }) =>
+              valueFormatted ?? (value == null ? '' : String(value)),
             suppressKeyboardEvent: ({ event }) => {
               if (
                 event.target instanceof HTMLInputElement ||

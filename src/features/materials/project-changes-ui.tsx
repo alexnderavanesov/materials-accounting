@@ -1,3 +1,4 @@
+import { formatMaterialQuantity as fmt } from './material-quantity'
 import { EscapeLayer } from '#/components/ui/escape-layer'
 import { formatCalendarDate } from './calendar-date'
 import { DateInput } from '#/components/ui/date-input'
@@ -21,8 +22,6 @@ import type { ProjectChange } from './project-change-types'
 import { getMaterialIdentityKey } from './project-material-data'
 import { availableAssignedStock } from './stock-assignments'
 
-const fmt = (value: number) =>
-  new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 }).format(value)
 export type ProjectReturnTarget = {
   projectLineId: string
   projectChangeId: string
@@ -94,11 +93,11 @@ export function ProjectChangesPanel({
                       {row.line.cipher} · {row.line.projectMaterialName}
                     </td>
                     <td>
-                      {fmt(row.surplus)} {row.line.unit}
+                      {fmt(row.surplus, row.line.unit)} {row.line.unit}
                     </td>
                     <td>
                       {row.fromSite > 0
-                        ? `${fmt(row.fromSite)} ${row.line.unit}`
+                        ? `${fmt(row.fromSite, row.line.unit)} ${row.line.unit}`
                         : '—'}
                     </td>
                     <td>
@@ -440,7 +439,8 @@ function TransferDialog({
             <option value="">Выберите шифр</option>
             {targets.map((row) => (
               <option key={row.line.id} value={row.line.id}>
-                {row.line.cipher} · требуется {fmt(row.need)} {row.line.unit}
+                {row.line.cipher} · требуется {fmt(row.need, row.line.unit)}{' '}
+                {row.line.unit}
               </option>
             ))}
           </SelectField>
@@ -591,15 +591,20 @@ function HistoryEntry({ change }: { change: ProjectChange }) {
                     <td className="p-2">
                       {item.before?.projectMaterialName ?? '—'}{' '}
                       {item.before?.material} {item.before?.normativeDocument}
+                      {item.before?.orderCode &&
+                        ` · Код заказа: ${item.before.orderCode}`}
                     </td>
                     <td>
                       {item.after.projectMaterialName} {item.after.material}{' '}
                       {item.after.normativeDocument}
+                      {item.after.orderCode &&
+                        ` · Код заказа: ${item.after.orderCode}`}
                       {item.replacesLineId ? ' · замена' : ''}
                     </td>
                     <td>
                       {item.before?.plannedQuantity ?? '—'} →{' '}
-                      {item.after.plannedQuantity} {item.after.unit}
+                      {fmt(item.after.plannedQuantity, item.after.unit)}{' '}
+                      {item.after.unit}
                     </td>
                   </tr>
                 ))}

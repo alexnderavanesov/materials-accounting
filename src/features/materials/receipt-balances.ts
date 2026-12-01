@@ -1,3 +1,4 @@
+import { roundMaterialQuantity } from './material-quantity'
 import { netIssued, quarantinedReturn, siteReturned } from './material-issues'
 import type { IssueMovement } from './material-issues'
 import {
@@ -17,9 +18,19 @@ const precise = (value: number) => Number(value.toPrecision(15))
 export { receivedByRequest } from './quality-workflow'
 
 /** Quantities credited to a request already exclude actual rejected returns. */
-export function requestReceiptProgress(quantity: number, received: number) {
-  const credited = precise(received)
-  const remaining = Math.max(0, precise(precise(quantity) - credited))
+export function requestReceiptProgress(
+  quantity: number,
+  received: number,
+  unit?: string,
+) {
+  const credited = precise(roundMaterialQuantity(received, unit))
+  const remaining = Math.max(
+    0,
+    roundMaterialQuantity(
+      precise(precise(roundMaterialQuantity(quantity, unit)) - credited),
+      unit,
+    ),
+  )
   return { received: credited, remaining, complete: remaining === 0 }
 }
 

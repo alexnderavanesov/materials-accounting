@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@materials/workbook-pdf':
+        specifier: file:packages/workbook-pdf
+        version: file:packages/workbook-pdf(jszip@3.10.1)
       '@tailwindcss/vite':
         specifier: ^4.1.18
         version: 4.3.1(vite@8.1.0(@types/node@22.20.0)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15))
@@ -840,6 +843,21 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@matbee/libreoffice-converter@2.7.2':
+    resolution: {integrity: sha512-62S8uLiFvwbXiCu3IfkO1cDjTyZWUy5nlMsTrmj3l+G5zf5fQcgpvzfRDR9wId+bduarrv11ZDb8Olz5zj4zJA==}
+    engines: {node: '>=18.0.0'}
+    peerDependencies:
+      jszip: '>=3.0.0'
+      sharp: '>=0.32.0'
+    peerDependenciesMeta:
+      jszip:
+        optional: true
+      sharp:
+        optional: true
+
+  '@materials/workbook-pdf@file:packages/workbook-pdf':
+    resolution: {directory: packages/workbook-pdf, type: directory}
 
   '@napi-rs/canvas-android-arm64@0.1.100':
     resolution: {integrity: sha512-hjhCKhntPv9+t4ckHymdx0phYNcVW+GKQR6Lzw2zE+pOVjOplSmtx9nNNknTjbEDLcuLZqA1y8ufKg1XfgftzQ==}
@@ -4270,6 +4288,19 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@matbee/libreoffice-converter@2.7.2(jszip@3.10.1)':
+    dependencies:
+      zod: 4.4.3
+    optionalDependencies:
+      jszip: 3.10.1
+
+  '@materials/workbook-pdf@file:packages/workbook-pdf(jszip@3.10.1)':
+    dependencies:
+      '@matbee/libreoffice-converter': 2.7.2(jszip@3.10.1)
+    transitivePeerDependencies:
+      - jszip
+      - sharp
 
   '@napi-rs/canvas-android-arm64@0.1.100':
     optional: true

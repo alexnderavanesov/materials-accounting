@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { roundMaterialQuantity } from './material-quantity'
 
 export const receiptOverageApprovalSchema = z
   .object({
@@ -16,17 +17,28 @@ export type ReceiptOverageApproval = z.infer<
 
 const precise = (value: number) => Number(value.toPrecision(15))
 
+export function receiptExcessQuantity(
+  quantity: number,
+  remaining: number,
+  unit?: string,
+) {
+  const difference = roundMaterialQuantity(quantity, unit) - remaining
+  return Math.max(0, roundMaterialQuantity(precise(difference), unit))
+}
+
 export function isReceiptOverageApproved(
   approval: ReceiptOverageApproval | undefined,
   requestId: string,
   quantity: number,
   remaining: number,
+  unit?: string,
 ) {
   return Boolean(
     approval &&
     approval.requestId === requestId &&
     approval.quantity === quantity &&
-    approval.excessQuantity >= precise(quantity - remaining),
+    roundMaterialQuantity(approval.excessQuantity, unit) >=
+      receiptExcessQuantity(quantity, remaining, unit),
   )
 }
 

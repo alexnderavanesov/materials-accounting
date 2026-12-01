@@ -1,3 +1,4 @@
+import { roundMaterialQuantity } from './material-quantity'
 import type {
   ImportDraftValidation,
   ImportRowInput,
@@ -231,7 +232,8 @@ export function normalizeImportRow(
 ): NormalizedImportRow {
   const errors: Array<string> = []
   const warnings: Array<string> = []
-  const quantity = parseQuantity(row.quantity)
+  const unit = normalizeText(row.unit)
+  const quantity = roundMaterialQuantity(parseQuantity(row.quantity), unit)
   const unitWeight = parseOptionalQuantity(row.unitWeight)
   const normalized = {
     project: normalizeText(row.project),
@@ -240,11 +242,12 @@ export function normalizeImportRow(
     category: normalizeText(row.category),
     material: normalizeText(row.material),
     materialId: nullableText(row.materialId),
+    orderCode: row.orderCode?.trim(),
     projectMaterialName: nullableText(row.projectMaterialName),
     changeNumber: nullableText(row.changeNumber),
     materialType: nullableText(row.materialType),
     normativeDocument: nullableText(row.normativeDocument),
-    unit: normalizeText(row.unit),
+    unit,
     unitWeight,
     alternativeUnit: nullableText(row.alternativeUnit),
     alternativeUnitFactor: parseOptionalQuantity(row.alternativeUnitFactor),
@@ -278,22 +281,25 @@ export function normalizeImportRow(
   return {
     rowNumber,
     ...normalized,
-    fingerprint: [
-      normalized.cipher,
-      normalized.project,
-      normalized.projectMaterialName ?? '',
-      normalized.materialId ?? '',
-      normalized.material,
-      normalized.changeNumber ?? '',
-      normalized.materialType ?? '',
-      normalized.normativeDocument ?? '',
-      normalized.unit,
-      normalized.unitWeight ?? '',
-      normalized.alternativeUnit ?? '',
-      normalized.alternativeUnitFactor ?? '',
-    ]
-      .join('|')
-      .toLocaleLowerCase('ru'),
+    fingerprint: JSON.stringify([
+      [
+        normalized.cipher,
+        normalized.project,
+        normalized.projectMaterialName ?? '',
+        normalized.materialId ?? '',
+        normalized.material,
+        normalized.changeNumber ?? '',
+        normalized.materialType ?? '',
+        normalized.normativeDocument ?? '',
+        normalized.unit,
+        normalized.unitWeight ?? '',
+        normalized.alternativeUnit ?? '',
+        normalized.alternativeUnitFactor ?? '',
+      ]
+        .join('|')
+        .toLocaleLowerCase('ru'),
+      normalized.orderCode ?? '',
+    ]),
     errors,
     warnings,
   }

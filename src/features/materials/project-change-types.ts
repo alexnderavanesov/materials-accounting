@@ -19,6 +19,7 @@ export const projectPositionSchema = z
     category: z.string(),
     projectMaterialName: z.string().min(1),
     materialId: z.string().nullable().optional(),
+    orderCode: z.string().nullable().optional(),
     materialType: z.string().nullable().optional(),
     normativeDocument: z.string().nullable().optional(),
     material: z.string(),

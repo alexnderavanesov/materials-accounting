@@ -1,11 +1,11 @@
+import { formatMaterialQuantity } from './material-quantity'
 import type { MaterialImportPreview } from './project-material-data'
 import type { NormalizedImportRow } from './types'
 
-const numberFormat = new Intl.NumberFormat('ru-RU', {
-  maximumFractionDigits: 12,
-})
-const formatValue = (value: string | number) =>
-  typeof value === 'number' ? numberFormat.format(value) : value || 'не указано'
+const formatValue = (value: string | number, unit?: string) =>
+  typeof value === 'number'
+    ? formatMaterialQuantity(value, unit)
+    : value || 'не указано'
 
 export function MaterialImportChanges({
   preview,
@@ -35,7 +35,7 @@ export function MaterialImportChanges({
     return (
       <p className="mt-3 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
         Совпадение без изменений. Количество по шифру:{' '}
-        {formatValue(row.quantity)} {row.unit}.
+        {formatValue(row.quantity, row.unit)} {row.unit}.
       </p>
     )
   }
@@ -62,11 +62,17 @@ export function MaterialImportChanges({
                 {change.label}
               </th>
               <td className="break-words px-3 py-2 text-slate-600">
-                {formatValue(change.before)}
+                {formatValue(
+                  change.before,
+                  change.field === 'plannedQuantity' ? row.unit : undefined,
+                )}
                 {change.field === 'plannedQuantity' ? ` ${row.unit}` : ''}
               </td>
               <td className="break-words px-3 py-2 font-medium text-slate-900">
-                {formatValue(change.after)}
+                {formatValue(
+                  change.after,
+                  change.field === 'plannedQuantity' ? row.unit : undefined,
+                )}
                 {change.field === 'plannedQuantity' ? ` ${row.unit}` : ''}
               </td>
             </tr>

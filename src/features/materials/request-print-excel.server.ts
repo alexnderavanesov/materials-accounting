@@ -418,6 +418,28 @@ export function validatePrintConfig(
         'Изображение пересекает строку материалов. Перенесите его выше или ниже таблицы.',
       )
   }
+  // Saved templates predating the order-code field can already have a batch header.
+  if (
+    config.columns.orderCode === undefined &&
+    config.repeatRow > area.top &&
+    !sheet.getRow(config.repeatRow).hidden
+  ) {
+    const matches: string[] = []
+    for (let col = area.left; col <= area.right; col++) {
+      const header = sheet.getCell(config.repeatRow - 1, col)
+      const target = sheet.getCell(config.repeatRow, col)
+      if (
+        /^номер\s+партии$/iu.test(header.text.trim()) &&
+        header.master === header &&
+        target.master === target &&
+        !target.text &&
+        !occupied.has(target.address) &&
+        !sheet.getColumn(col).hidden
+      )
+        matches.push(columnName(col))
+    }
+    if (matches.length === 1) config.columns.orderCode = matches[0]
+  }
   return config
 }
 

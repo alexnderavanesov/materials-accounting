@@ -5,6 +5,7 @@ export type ImportRowInput = {
   category?: string
   material?: string
   materialId?: string
+  orderCode?: string
   projectMaterialName?: string
   changeNumber?: string
   materialType?: string
@@ -25,6 +26,7 @@ export type NormalizedImportRow = {
   category: string
   material: string
   materialId: string | null
+  orderCode?: string
   projectMaterialName: string | null
   changeNumber: string | null
   materialType: string | null
@@ -58,6 +60,7 @@ export type SubobjectMaterialMetric = {
   cipher: string
   material: string
   materialId?: string | null
+  orderCode?: string | null
   projectMaterialName?: string | null
   changeNumber?: string | null
   materialType?: string | null

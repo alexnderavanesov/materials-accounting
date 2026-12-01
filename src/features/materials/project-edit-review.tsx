@@ -1,3 +1,4 @@
+import { formatMaterialQuantity as fmt } from './material-quantity'
 import { DateInput } from '#/components/ui/date-input'
 import { SelectField } from '#/components/ui/select-field'
 import { useMemo, useRef, useState } from 'react'
@@ -20,8 +21,6 @@ import {
 } from './project-edit-draft'
 import type { ProjectEditDraft } from './project-edit-draft'
 
-const fmt = (value: number) =>
-  new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 }).format(value)
 const detailColumns = [
   ...projectMatrixColumns.filter(
     (column) => !['projectMaterialName', 'unit'].includes(column.key),
@@ -145,11 +144,11 @@ export function ProjectEditReview({
   const impactRows = [
     ...cancellations.map(({ row, amount }) => ({
       key: `request:${row.id}`,
-      text: `Заявка ${row.number ?? row.id}: отменить ожидание ${fmt(amount)}`,
+      text: `Заявка ${row.number ?? row.id}: отменить ожидание ${fmt(amount, row.projectUnit)}`,
     })),
     ...consequences.map((row) => ({
       key: `line:${row.line.id}`,
-      text: `${consequences.length > 1 ? `${row.line.cipher} · ${row.line.projectMaterialName}: ` : ''}${row.surplus ? `Требует решения ${fmt(row.surplus)} ${row.line.unit}${row.fromSite ? `, с площадки ${fmt(row.fromSite)}` : ''}` : `Требуется заявить ${fmt(row.toRequest)} ${row.line.unit}`}`,
+      text: `${consequences.length > 1 ? `${row.line.cipher} · ${row.line.projectMaterialName}: ` : ''}${row.surplus ? `Требует решения ${fmt(row.surplus, row.line.unit)} ${row.line.unit}${row.fromSite ? `, с площадки ${fmt(row.fromSite, row.line.unit)}` : ''}` : `Требуется заявить ${fmt(row.toRequest, row.line.unit)} ${row.line.unit}`}`,
     })),
   ]
   const showDetails = changes.some(
@@ -537,7 +536,8 @@ export function ProjectEditReview({
                                     {candidates.map((line) => (
                                       <option key={line.id} value={line.id}>
                                         {line.projectMaterialName} ·{' '}
-                                        {line.material} · {line.plannedQuantity}{' '}
+                                        {line.material} ·{' '}
+                                        {fmt(line.plannedQuantity, line.unit)}{' '}
                                         {line.unit}
                                       </option>
                                     ))}
@@ -591,7 +591,7 @@ export function ProjectEditReview({
                           {before && quantityChanged && (
                             <>
                               <span className="text-stone-500">
-                                {fmt(before.plannedQuantity)}
+                                {fmt(before.plannedQuantity, before.unit)}
                                 {before.unit !== after.unit
                                   ? ` ${before.unit}`
                                   : ''}
@@ -600,13 +600,14 @@ export function ProjectEditReview({
                             </>
                           )}
                           <span className="font-medium">
-                            {fmt(after.plannedQuantity)} {after.unit}
+                            {fmt(after.plannedQuantity, after.unit)}{' '}
+                            {after.unit}
                           </span>
                           {!!delta &&
                             (!before || before.unit === after.unit) && (
                               <div className="mt-1 text-xs text-stone-500">
                                 {delta > 0 ? '+' : ''}
-                                {fmt(delta)} {after.unit}
+                                {fmt(delta, after.unit)} {after.unit}
                               </div>
                             )}
                         </td>

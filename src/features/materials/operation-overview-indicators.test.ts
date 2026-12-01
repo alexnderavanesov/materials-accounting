@@ -182,16 +182,19 @@ it('keeps outstanding requests separate even for the same material and rounds fl
       { id: 'surplus', quantity: 5 },
       { id: 'unreceived', quantity: 5 },
       { id: 'fraction', quantity: 0.3 },
+      { id: 'last-mm', quantity: 1725.6, projectUnit: 'м' },
     ],
     new Map([
       ['surplus', 10],
       ['fraction', 0.1 + 0.2],
+      ['last-mm', 1725.599],
     ]),
   )
   expect([...remaining]).toEqual([
     ['surplus', 0],
     ['unreceived', 5],
     ['fraction', 0],
+    ['last-mm', 0.001],
   ])
 })
 

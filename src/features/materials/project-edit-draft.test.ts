@@ -77,6 +77,91 @@ describe('project grid and Excel edit batches', () => {
     expect(next.materialReceipts).toEqual(original.materialReceipts)
     expect(draft.baseline).toEqual(original)
   })
+  it('saves and clears an order code on the same position and preserves it when importing an older template', () => {
+    const draft = fixture()
+    draft.lines = updateProjectFields(
+      draft.lines,
+      ['line'],
+      'orderCode',
+      ' 0017-А ',
+    )
+    const saved = prepareProjectDraft(draft, metadata(draft))
+    expect(saved.lines.find((line) => line.id === 'line')?.orderCode).toBe(
+      '0017-А',
+    )
+    expect(saved.projectChanges?.at(-1)?.items[0]?.after.orderCode).toBe(
+      '0017-А',
+    )
+    expect(saved.materialRequests).toEqual(draft.baseline.materialRequests)
+    const next = { baseline: saved, lines: saved.lines }
+    const input = excel(draft)
+    for (const mode of ['full', 'changes'] as const) {
+      const legacy = importProjectDraft(next, [input], mode)
+      expect(legacy.lines.find((line) => line.id === 'line')?.orderCode).toBe(
+        '0017-А',
+      )
+    }
+    const cleared = {
+      ...next,
+      lines: updateProjectFields(next.lines, ['line'], 'orderCode', ''),
+    }
+    const result = prepareProjectDraft(cleared, metadata(cleared, 'correction'))
+    expect(
+      result.projectChanges
+        ?.at(-1)
+        ?.items.find((item) => item.after.id === 'line'),
+    ).toMatchObject({
+      before: { orderCode: '0017-А' },
+      after: { orderCode: '' },
+    })
+  })
+
+  it('keeps orders in the same cipher separate across imports and rejects ambiguous legacy rows', () => {
+    const draft = fixture()
+    const first = { ...excel(draft, 3), orderCode: '0017' }
+    const second = { ...first, orderCode: '0018', quantity: 5 }
+    const imported = importProjectDraft(draft, [first, second], 'changes')
+    const saved = prepareProjectDraft(
+      imported,
+      metadata(imported, 'correction'),
+    )
+    const lines = saved.lines.filter((line) => line.orderCode)
+    expect(lines.map((line) => [line.orderCode, line.plannedQuantity])).toEqual(
+      [
+        ['0017', 3],
+        ['0018', 5],
+      ],
+    )
+    const next = { baseline: saved, lines: saved.lines }
+    for (const mode of ['changes', 'full'] as const) {
+      expect(() => importProjectDraft(next, [excel(draft)], mode)).toThrow(
+        'несколько заказов',
+      )
+      const updated = importProjectDraft(
+        next,
+        [{ ...second, quantity: 7 }],
+        mode,
+      )
+      expect(
+        updated.lines.find((line) => line.id === lines[1]!.id)?.plannedQuantity,
+      ).toBe(7)
+      expect(
+        updated.lines.find((line) => line.id === lines[0]!.id)?.plannedQuantity,
+      ).toBe(mode === 'full' ? 0 : 3)
+    }
+    const colliding = {
+      ...next,
+      lines: updateProjectFields(
+        next.lines,
+        [lines[0]!.id!],
+        'orderCode',
+        second.orderCode,
+      ),
+    }
+    expect(() =>
+      prepareProjectDraft(colliding, metadata(colliding, 'correction')),
+    ).toThrow('уже есть в шифре')
+  })
   it('turns a characteristic revision into a linked position, but keeps its ID for a correction', () => {
     const draft = fixture()
     draft.lines = updateProjectFields(

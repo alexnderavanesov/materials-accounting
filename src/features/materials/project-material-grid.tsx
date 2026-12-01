@@ -1,4 +1,8 @@
 import { RowActionButton } from '#/components/ui/row-action'
+import {
+  formatMaterialQuantity,
+  roundMaterialQuantity,
+} from './material-quantity'
 import { projectFieldValue } from './project-edit-draft'
 import type { ProjectEditableField } from './project-edit-draft'
 import { useProjectAccounting } from './project-accounting-context'
@@ -27,12 +31,6 @@ import type {
 import './project-material-grid.css'
 import { materialsColumnFilter } from './materials-column-filter'
 
-const quantityText = (value: number | null | undefined) =>
-  value == null
-    ? '—'
-    : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 }).format(
-        value,
-      )
 const quantityError =
   'Введите количество не меньше нуля. Дробную часть можно отделить запятой или точкой.'
 const defaultColDef: ColDef<MaterialMatrixRow> = {
@@ -140,7 +138,7 @@ export function ProjectMaterialGrid({
               : undefined,
           valueFormatter: ({ value }) =>
             typeof value === 'number'
-              ? quantityText(value)
+              ? formatMaterialQuantity(value)
               : String(value || '—'),
           useValueFormatterForExport: false,
           tooltipField: column.key,
@@ -161,6 +159,7 @@ export function ProjectMaterialGrid({
             },
           },
           cellClassRules: {
+            orderCodeText: () => column.key === 'orderCode',
             'materials-grid-draft': ({ data }) =>
               !!data?.lineIds.some((id) =>
                 draftCells?.get(id)?.has(column.key),
@@ -196,9 +195,13 @@ export function ProjectMaterialGrid({
                 ?.has('plannedQuantity'),
           },
           headerClass: 'materials-grid-header-center',
-          valueGetter: ({ data }) => data?.cipherQuantities[cipher] ?? 0,
+          valueGetter: ({ data }) =>
+            roundMaterialQuantity(
+              data?.cipherQuantities[cipher] ?? 0,
+              data?.unit,
+            ),
           valueFormatter: ({ value }) =>
-            value === 0 ? '—' : quantityText(value),
+            value === 0 ? '—' : formatMaterialQuantity(value),
           useValueFormatterForExport: false,
         }),
       ),
@@ -302,6 +305,7 @@ export function ProjectMaterialGrid({
           localeText={projectGridLocale}
           rowData={rows}
           columnDefs={columns}
+          excelStyles={[{ id: 'orderCodeText', dataType: 'String' }]}
           defaultColDef={defaultColDef}
           initialState={initialState}
           maintainColumnOrder
@@ -382,14 +386,21 @@ export function ProjectMaterialGrid({
               return
             }
             if (!column.getColId().startsWith('cipher:')) return
-            const quantity = parseProjectQuantity(newValue)
-            if (quantity === null) {
+            const parsed = parseProjectQuantity(newValue)
+            if (parsed === null) {
               setError(quantityError)
               return
             }
             setError('')
             const cipher = column.getColId().slice(7)
-            if (quantity !== (data.cipherQuantities[cipher] ?? 0))
+            const quantity = roundMaterialQuantity(parsed, data.unit)
+            if (
+              quantity !==
+              roundMaterialQuantity(
+                data.cipherQuantities[cipher] ?? 0,
+                data.unit,
+              )
+            )
               onUpdateQuantity(data, cipher, String(quantity))
           }}
           processDataFromClipboard={({ api: grid, data }) => {

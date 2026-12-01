@@ -32,7 +32,10 @@ import {
   validateQualityWorkspace,
 } from './quality-workflow'
 import { useProjectEditDraft } from './use-project-edit-draft'
-import { isReceiptOverageApproved } from './receipt-overage'
+import {
+  isReceiptOverageApproved,
+  receiptExcessQuantity,
+} from './receipt-overage'
 import type { ReceiptOverageApproval } from './receipt-overage'
 import { ProjectEditReview } from './project-edit-review'
 import { projectDraftChanges, updateProjectFields } from './project-edit-draft'
@@ -101,7 +104,10 @@ import type { DocumentNumbering, NumberHistory } from './document-numbering'
 import {
   buildIdentityLineFromImport,
   getMaterialIdentityKey,
+  getProjectLineId,
+  getProjectMaterialKey,
   previewMaterialImportRows,
+  resolveImportOrderCodes,
   withStableId,
 } from './project-material-data'
 import type { MaterialImportPreview } from './project-material-data'
@@ -248,6 +254,11 @@ import {
   useWorkspaceViewScroll,
   useWorkspaceViewState,
 } from './workspace-view'
+import {
+  formatMaterialQuantity,
+  roundMaterialQuantity,
+} from './material-quantity'
+import { MaterialQuantityInput } from './material-quantity-input'
 import { ProjectMaterialGrid } from './project-material-grid'
 import { parseProjectQuantity, readDataGridState } from './project-grid-state'
 import type {
@@ -616,6 +627,7 @@ const emptyNewLine = {
   cipherQuantities: {} as Record<string, string>,
   materialType: '',
   materialId: '',
+  orderCode: '',
   projectMaterialName: '',
   normativeDocument: '',
   material: '',
@@ -1406,9 +1418,9 @@ function ProjectWorkspaceContent({
           cipherFilter === 'all' || line.cipher === cipherFilter
         const matchesCombination =
           selectedCombinationKey !== null
-            ? getMaterialIdentityKey(line) === selectedCombinationKey
+            ? getProjectMaterialKey(line) === selectedCombinationKey
             : importedKeySet.size === 0 ||
-              importedKeySet.has(getMaterialIdentityKey(line))
+              importedKeySet.has(getProjectMaterialKey(line))
 
         return matchesCipher && matchesCombination
       }),
@@ -1536,9 +1548,9 @@ function ProjectWorkspaceContent({
       return
     }
 
-    const groupKey = getMaterialIdentityKey(line)
+    const groupKey = getProjectMaterialKey(line)
     const groupLines = projectEditor.lines.filter(
-      (item) => getMaterialIdentityKey(item) === groupKey,
+      (item) => getProjectMaterialKey(item) === groupKey,
     )
     const cipherQuantities = buildEmptyAllocations(ciphersForSelect)
 
@@ -1552,6 +1564,7 @@ function ProjectWorkspaceContent({
       cipherQuantities,
       materialType: line.materialType ?? line.category,
       materialId: line.materialId ?? '',
+      orderCode: line.orderCode ?? '',
       projectMaterialName: line.projectMaterialName ?? '',
       normativeDocument: line.normativeDocument ?? '',
       material: line.material,
@@ -1627,9 +1640,9 @@ function ProjectWorkspaceContent({
       ? projectEditor.lines.find((line) => line.id === editingLineId)
       : undefined
     const oldGroupKey = existingLine
-      ? getMaterialIdentityKey(existingLine)
+      ? getProjectMaterialKey(existingLine)
       : null
-    const nextGroupKey = getMaterialIdentityKey(
+    const nextGroupKey = getProjectMaterialKey(
       buildIdentityLineFromForm(newLine),
     )
     const changedCellKeys = existingLine
@@ -1637,6 +1650,7 @@ function ProjectWorkspaceContent({
       : [
           'materialType',
           'materialId',
+          'orderCode',
           'projectMaterialName',
           'normativeDocument',
           'unit',
@@ -1648,7 +1662,7 @@ function ProjectWorkspaceContent({
         return false
       }
 
-      return getMaterialIdentityKey(line) === nextGroupKey
+      return getProjectMaterialKey(line) === nextGroupKey
     })
 
     if (duplicateLine && oldGroupKey !== nextGroupKey) {
@@ -1665,7 +1679,7 @@ function ProjectWorkspaceContent({
 
     const existingGroupLines = oldGroupKey
       ? projectEditor.lines.filter(
-          (line) => getMaterialIdentityKey(line) === oldGroupKey,
+          (line) => getProjectMaterialKey(line) === oldGroupKey,
         )
       : []
     const existingByCipher = new Map(
@@ -1685,6 +1699,7 @@ function ProjectWorkspaceContent({
               cipher: ciphersForSelect[0] ?? 'без шифра',
               category: newLine.materialType.trim() || 'Материалы',
               materialId: optionalText(newLine.materialId),
+              orderCode: optionalText(newLine.orderCode),
               projectMaterialName: optionalText(newLine.projectMaterialName),
               changeNumber: null,
               materialType: optionalText(newLine.materialType),
@@ -1713,6 +1728,7 @@ function ProjectWorkspaceContent({
         ...existingCipherLine,
         category: newLine.materialType.trim() || 'Материалы',
         materialId: optionalText(newLine.materialId),
+        orderCode: optionalText(newLine.orderCode),
         projectMaterialName: optionalText(newLine.projectMaterialName),
         materialType: optionalText(newLine.materialType),
         normativeDocument: optionalText(newLine.normativeDocument),
@@ -1731,7 +1747,7 @@ function ProjectWorkspaceContent({
         ? [
             ...nextLines,
             ...current.filter(
-              (item) => getMaterialIdentityKey(item) !== oldGroupKey,
+              (item) => getProjectMaterialKey(item) !== oldGroupKey,
             ),
           ]
         : [...nextLines, ...current],
@@ -1798,6 +1814,7 @@ function ProjectWorkspaceContent({
         cipher,
         category: row.materialType || 'Материалы',
         materialId: optionalText(row.materialId),
+        orderCode: optionalText(row.orderCode),
         projectMaterialName: optionalText(row.projectMaterialName),
         changeNumber: null,
         materialType: optionalText(row.materialType),
@@ -1831,7 +1848,7 @@ function ProjectWorkspaceContent({
 
     const adjustedLine = lines.find((item) => getProjectLineId(item) === lineId)
     if (adjustedLine) {
-      flashMaterialRow(getMaterialIdentityKey(adjustedLine), [
+      flashMaterialRow(getProjectMaterialKey(adjustedLine), [
         `cipher:${adjustedLine.cipher}`,
       ])
     }
@@ -1862,7 +1879,7 @@ function ProjectWorkspaceContent({
         alloys: alloysForSelect,
         ciphers: ciphersForSelect,
         documents: documentsForSelect,
-        existingMaterials: materialCombinations,
+        existingLines: projectEditor.lines,
         units: unitsForSelect,
       })
 
@@ -2303,7 +2320,10 @@ function ProjectWorkspaceContent({
     ),
   }
   const fillViewport =
-    section === 'database' || section === 'documents' || section === 'm15' || section === 'settings'
+    section === 'database' ||
+    section === 'documents' ||
+    section === 'm15' ||
+    section === 'settings'
   return (
     <ProjectAccountingContext value={{ projectChanges, stockTransfers }}>
       <DocumentNumberingContext value={numberingContext}>
@@ -2700,7 +2720,13 @@ function ProjectWorkspaceContent({
                     projectEditor.update((current) =>
                       current.map((line) =>
                         line.id === id
-                          ? { ...line, plannedQuantity: quantity }
+                          ? {
+                              ...line,
+                              plannedQuantity: roundMaterialQuantity(
+                                quantity,
+                                line.unit,
+                              ),
+                            }
                           : line,
                       ),
                     )
@@ -5012,10 +5038,10 @@ function RequestsTable({
       isDeletedProjectMaterial: !lineById.has(entry.projectLineId),
       summary: summaryByLine.get(entry.projectLineId),
       referenceQuantity: referenceQuantityByLineId.get(entry.projectLineId),
-      received: netReceived.get(entry.id) ?? 0,
-      remaining: Math.max(
-        0,
-        effectiveRequestQuantity(entry) - (netReceived.get(entry.id) ?? 0),
+      ...requestReceiptProgress(
+        effectiveRequestQuantity(entry),
+        netReceived.get(entry.id) ?? 0,
+        entry.projectUnit,
       ),
     })),
   )
@@ -5121,7 +5147,8 @@ function RequestsTable({
     {
       id: 'quantity',
       title: 'Заявлено',
-      value: ({ entry }) => entry.quantity,
+      value: ({ entry }) =>
+        roundMaterialQuantity(entry.quantity, entry.projectUnit),
       numeric: true,
       centered: true,
     },
@@ -5168,10 +5195,15 @@ function RequestsTable({
     {
       id: 'altQuantity',
       title: 'Количество в альтернативной единице',
-      value: ({ entry }) => entry.altQuantity,
+      value: ({ entry }) =>
+        entry.altQuantity == null
+          ? null
+          : roundMaterialQuantity(entry.altQuantity, entry.altUnit),
       numeric: true,
       centered: true,
-      render: ({ entry }) => <>{formatOptionalQuantity(entry.altQuantity)}</>,
+      render: ({ entry }) => (
+        <>{formatOptionalQuantity(entry.altQuantity, entry.altUnit)}</>
+      ),
     },
     {
       id: 'altUnit',
@@ -5277,6 +5309,7 @@ function RequestsTable({
           ...requestReceiptProgress(
             effectiveRequestQuantity(entry),
             netReceived.get(entry.id) ?? 0,
+            entry.projectUnit,
           ),
         }))
         const completedPositions = receiptProgress.filter(
@@ -5461,25 +5494,23 @@ function RequestsTable({
                     }}
                     label={`Заявка ${group.number}`}
                     rows={[
-                      ...receiptProgress.map(
-                        ({ entry, received, remaining }) => {
-                          const line = lineById.get(entry.projectLineId)
-                          const isDeletedProjectMaterial = !line
-                          const summary = summaryByLine.get(entry.projectLineId)
-                          const referenceQuantity =
-                            referenceQuantityByLineId.get(entry.projectLineId)
-                          return {
-                            group,
-                            entry,
-                            line,
-                            isDeletedProjectMaterial,
-                            summary,
-                            referenceQuantity,
-                            received,
-                            remaining,
-                          }
-                        },
-                      ),
+                      ...receiptProgress.map(({ entry, ...progress }) => {
+                        const line = lineById.get(entry.projectLineId)
+                        const isDeletedProjectMaterial = !line
+                        const summary = summaryByLine.get(entry.projectLineId)
+                        const referenceQuantity = referenceQuantityByLineId.get(
+                          entry.projectLineId,
+                        )
+                        return {
+                          group,
+                          entry,
+                          line,
+                          isDeletedProjectMaterial,
+                          summary,
+                          referenceQuantity,
+                          ...progress,
+                        }
+                      }),
                     ]}
                     rowId={({ entry }) => entry.id}
                     columns={columns.filter(
@@ -6063,7 +6094,10 @@ function ReceiptsTable({
     {
       id: 'requested',
       title: 'Заявлено',
-      value: ({ request }) => request?.quantity,
+      value: ({ request }) =>
+        request
+          ? roundMaterialQuantity(request.quantity, request.projectUnit)
+          : null,
       numeric: true,
       render: ({ request }) =>
         request
@@ -6093,7 +6127,8 @@ function ReceiptsTable({
     {
       id: 'quantity',
       title: 'Поступило',
-      value: ({ entry }) => entry.quantity,
+      value: ({ entry }) =>
+        roundMaterialQuantity(entry.quantity, entry.projectUnit),
       numeric: true,
       render: ({ entry }) => <>{formatQuantity(entry.quantity)}</>,
     },
@@ -6106,9 +6141,14 @@ function ReceiptsTable({
     {
       id: 'altQuantity',
       title: 'Поступило в альтернативной единице',
-      value: ({ entry }) => entry.altQuantity,
+      value: ({ entry }) =>
+        entry.altQuantity == null
+          ? null
+          : roundMaterialQuantity(entry.altQuantity, entry.altUnit),
       numeric: true,
-      render: ({ entry }) => <>{formatOptionalQuantity(entry.altQuantity)}</>,
+      render: ({ entry }) => (
+        <>{formatOptionalQuantity(entry.altQuantity, entry.altUnit)}</>
+      ),
     },
     {
       id: 'altUnit',
@@ -6582,7 +6622,7 @@ function IssuesTable({
           value: ({ entry }) => entry.altQuantity,
           numeric: true,
           render: ({ entry }) => (
-            <>{formatOptionalQuantity(entry.altQuantity)}</>
+            <>{formatOptionalQuantity(entry.altQuantity, entry.altUnit)}</>
           ),
         },
         {
@@ -6974,7 +7014,10 @@ function RequestModal({
         const alternative = getRequestAlternative(line)
         const conversion = getRequestConversion(line)
         const warnings: string[] = []
-        if (!deleted && requestedQuantity > available)
+        if (
+          !deleted &&
+          roundMaterialQuantity(requestedQuantity, line.unit) > available
+        )
           warnings.push(
             `Заявлено сверх проекта: ${formatQuantity(requestedQuantity - available)} ${line.unit}.`,
           )
@@ -7013,7 +7056,7 @@ function RequestModal({
           conversionDetails: !inScope
             ? ''
             : conversion
-              ? `1 ${previous?.projectUnit ?? line.unit} = ${formatAlternativeQuantity(conversion.factor)} ${alternative.altUnit}.`
+              ? `1 ${previous?.projectUnit ?? line.unit} = ${formatMaterialQuantity(conversion.factor)} ${alternative.altUnit}.`
               : alternative.altQuantity !== null
                 ? 'Прежнее альтернативное количество сохранено. Для пересчёта задайте коэффициент в проектной базе.'
                 : '',
@@ -7158,7 +7201,7 @@ function RequestModal({
     const currentBalance =
       summaryByLine.get(lineId)?.requestBalance ?? line.plannedQuantity
 
-    return currentBalance + existingQuantity
+    return roundMaterialQuantity(currentBalance + existingQuantity, line.unit)
   }
 
   function getDraftOverRequestState(
@@ -7234,7 +7277,10 @@ function RequestModal({
             materialId: line.materialId,
             materialType: getRequestLineMaterialType(line),
             normativeDocument: line.normativeDocument,
-            plannedQuantity: line.plannedQuantity,
+            plannedQuantity: roundMaterialQuantity(
+              line.plannedQuantity,
+              line.unit,
+            ),
             projectMaterialName: line.projectMaterialName,
             requestBalance: Math.max(
               0,
@@ -7263,7 +7309,7 @@ function RequestModal({
     const rowsDraft = rows.map((row): MaterialRequestImportDraftRow => {
       const errors: Array<string> = []
       const line = findRequestImportLine(row, scopeById)
-      const quantity = row.quantity ?? 0
+      const quantity = roundMaterialQuantity(row.quantity ?? 0, line?.unit)
       const alternative = line ? getRequestAlternative(line, quantity) : null
       const hasEditableData =
         row.quantity !== null || row.note.trim().length > 0
@@ -7316,15 +7362,13 @@ function RequestModal({
         draft: {
           note: row.note,
           quantity:
-            row.quantity === null
-              ? ''
-              : formatRawSpreadsheetNumber(row.quantity),
+            row.quantity === null ? '' : formatRawSpreadsheetNumber(quantity),
           sourceCipher: '',
           sourceQuantity: null,
         },
         errors,
         line,
-        row,
+        row: { ...row, quantity: row.quantity === null ? null : quantity },
         status: errors.length > 0 ? 'error' : 'ready',
       }
     })
@@ -7628,8 +7672,11 @@ function RequestModal({
                 id: 'quantity',
                 title: 'Заявлено',
                 value: (line) =>
-                  parsePositiveNumber(
-                    drafts[getProjectLineId(line)]?.quantity ?? '',
+                  roundMaterialQuantity(
+                    parsePositiveNumber(
+                      drafts[getProjectLineId(line)]?.quantity ?? '',
+                    ),
+                    line.unit,
                   ),
                 numeric: true,
                 width: 110,
@@ -8026,7 +8073,10 @@ function RequestModal({
             onAdjustProjectQuantity={() => {
               onAdjustProjectQuantity(
                 overRequest.lineId,
-                overRequest.line.plannedQuantity + overRequest.shortage,
+                roundMaterialQuantity(
+                  overRequest.line.plannedQuantity + overRequest.shortage,
+                  overRequest.line.unit,
+                ),
               )
               setOverRequest(null)
             }}
@@ -8455,13 +8505,14 @@ function AutomaticAlternative({
         <p>
           {label}:{' '}
           <output aria-label={label} className="font-medium text-slate-900">
-            {formatAlternativeQuantity(value.altQuantity)} {value.altUnit}
+            {formatMaterialQuantity(value.altQuantity, value.altUnit)}{' '}
+            {value.altUnit}
           </output>
         </p>
       ) : null}
       <p className="mt-1 text-xs text-slate-500">
         {conversion
-          ? `1 ${baseUnit} = ${formatAlternativeQuantity(conversion.factor)} ${conversion.unit}. Количество рассчитывается автоматически.`
+          ? `1 ${baseUnit} = ${formatMaterialQuantity(conversion.factor)} ${conversion.unit}. Количество рассчитывается автоматически.`
           : 'Прежнее альтернативное количество сохранено. Для пересчёта задайте коэффициент в проектной базе.'}
       </p>
       {value.error ? (
@@ -8812,6 +8863,7 @@ function ReceiptModal({
               !requestReceiptProgress(
                 effectiveRequestQuantity(entry),
                 receiptByRequest.get(entry.id) ?? 0,
+                entry.projectUnit,
               ).complete ||
               editingReceipt?.entries.some(
                 (receipt) => receipt.requestId === entry.id,
@@ -8903,12 +8955,14 @@ function ReceiptModal({
 
       return (
         quantity > 0 &&
-        quantity > getReceiptRequestRest(request, receiptByRequest, receipt) &&
+        roundMaterialQuantity(quantity, request.projectUnit) >
+          getReceiptRequestRest(request, receiptByRequest, receipt) &&
         !isReceiptOverageApproved(
           overageApprovals[key],
           request.id,
           quantity,
           getReceiptRequestRest(request, receiptByRequest, receipt),
+          request.projectUnit,
         )
       )
     },
@@ -9191,7 +9245,10 @@ function ReceiptModal({
     const rowsDraft = rows.map((row): MaterialReceiptImportDraftRow => {
       const errors: Array<string> = []
       const item = requestById.get(row.requestId)
-      const quantity = row.quantity ?? 0
+      const quantity = roundMaterialQuantity(
+        row.quantity ?? 0,
+        item?.receipt?.projectUnit ?? item?.request.projectUnit,
+      )
       const defaults = item ? getDeliveryDetails(item.key) : commonDetails
       const date = row.date || defaults.date
       const documentFields = [
@@ -9203,7 +9260,7 @@ function ReceiptModal({
         ? row
         : defaults
       const hasEditableData =
-        quantity > 0 ||
+        (row.quantity ?? 0) > 0 ||
         (row.actualName.trim().length > 0 &&
           normalizeSearchValue(row.actualName) !==
             normalizeSearchValue(item?.request.projectMaterialName ?? '')) ||
@@ -9300,15 +9357,14 @@ function ReceiptModal({
           note: row.note,
           qualityDocument: row.qualityDocument,
           quantity:
-            row.quantity === null
-              ? ''
-              : formatRawSpreadsheetNumber(row.quantity),
+            row.quantity === null ? '' : formatRawSpreadsheetNumber(quantity),
           technicalDecision: row.technicalDecision,
         },
         errors,
         request: item?.request ?? null,
         row: {
           ...row,
+          quantity: row.quantity === null ? null : quantity,
           date,
           appNumber: documentFields.appNumber,
           appDate: documentFields.appDate,
@@ -9426,8 +9482,12 @@ function ReceiptModal({
         request.id,
         quantity,
         requestRest,
+        request.projectUnit,
       )
-      if (quantity > requestRest && !overageApproved)
+      if (
+        roundMaterialQuantity(quantity, request.projectUnit) > requestRest &&
+        !overageApproved
+      )
         throw new Error('Поступление превышает остаток заявки.')
 
       const alternative = getReceiptAlternative(request, receipt, quantity)
@@ -9827,13 +9887,18 @@ function ReceiptModal({
                           const draftQuantity = parsePositiveNumber(
                             draft?.quantity ?? '',
                           )
-                          const exceedsReceiptRest =
-                            draftQuantity > 0 && draftQuantity > rest
+                          const excessQuantity = receiptExcessQuantity(
+                            draftQuantity,
+                            rest,
+                            request.projectUnit,
+                          )
+                          const exceedsReceiptRest = excessQuantity > 0
                           const overageApproved = isReceiptOverageApproved(
                             overageApprovals[key],
                             request.id,
                             draftQuantity,
                             rest,
+                            request.projectUnit,
                           )
                           const overageBlocked =
                             exceedsReceiptRest && !overageApproved
@@ -9938,19 +10003,22 @@ function ReceiptModal({
                                   <RequestLineInputField
                                     label={`Поступило, ${request.projectUnit}`}
                                   >
-                                    <Input
+                                    <MaterialQuantityInput
+                                      unit={
+                                        receipt?.projectUnit ??
+                                        request.projectUnit
+                                      }
                                       className="h-10 bg-white text-sm"
                                       aria-label={`Поступило: ${request.projectMaterialName}, ${receipt?.projectUnit ?? request.projectUnit}`}
                                       aria-invalid={overageBlocked}
-                                      inputMode="decimal"
                                       placeholder={`Поступило, ${request.projectUnit}`}
                                       value={draft?.quantity ?? ''}
-                                      onChange={(event) =>
+                                      onValueChange={(value) =>
                                         updateDraft(
                                           key,
                                           request,
                                           'quantity',
-                                          event.target.value,
+                                          value,
                                         )
                                       }
                                     />
@@ -9995,8 +10063,8 @@ function ReceiptModal({
                                       className="min-w-0 flex-1 basis-64"
                                     >
                                       {overageApproved
-                                        ? `Согласовано получение ${formatQuantity(draftQuantity)} ${request.projectUnit}, сверх остатка по заявке — ${formatQuantity(draftQuantity - rest)} ${request.projectUnit}.`
-                                        : `По заявке доступно ${formatQuantity(rest)} ${request.projectUnit}. Превышение — ${formatQuantity(draftQuantity - rest)} ${request.projectUnit}. Для сохранения согласуйте получение сверх заявки.`}
+                                        ? `Согласовано получение ${formatQuantity(draftQuantity)} ${request.projectUnit}, сверх остатка по заявке — ${formatQuantity(excessQuantity)} ${request.projectUnit}.`
+                                        : `По заявке доступно ${formatQuantity(rest)} ${request.projectUnit}. Превышение — ${formatQuantity(excessQuantity)} ${request.projectUnit}. Для сохранения согласуйте получение сверх заявки.`}
                                     </span>
                                     <Button
                                       type="button"
@@ -10010,11 +10078,7 @@ function ReceiptModal({
                                             : {
                                                 requestId: request.id,
                                                 quantity: draftQuantity,
-                                                excessQuantity: Number(
-                                                  (
-                                                    draftQuantity - rest
-                                                  ).toPrecision(15),
-                                                ),
+                                                excessQuantity,
                                                 approvedAt:
                                                   new Date().toISOString(),
                                               },
@@ -11801,14 +11865,22 @@ function buildOperationSummary({
   qualityControls: Array<InspectionApproval>
 }): OperationSummary {
   const byLine = new Map<string, OperationLineSummary>()
-  for (const line of lines)
-    ensureOperationLineSummary(byLine, getProjectLineId(line)).projectQuantity =
-      line.plannedQuantity
-  for (const request of materialRequests)
-    ensureOperationLineSummary(
-      byLine,
-      request.projectLineId,
-    ).requestedQuantity += effectiveRequestQuantity(request)
+  for (const line of lines) {
+    const summary = ensureOperationLineSummary(byLine, getProjectLineId(line))
+    summary.projectQuantity = roundMaterialQuantity(
+      line.plannedQuantity,
+      line.unit,
+    )
+    summary.requestBalance = summary.projectQuantity
+  }
+  for (const request of materialRequests) {
+    const summary = ensureOperationLineSummary(byLine, request.projectLineId)
+    summary.requestedQuantity += effectiveRequestQuantity(request)
+    summary.requestBalance = roundMaterialQuantity(
+      summary.projectQuantity - summary.requestedQuantity,
+      request.projectUnit,
+    )
+  }
   const rejected = customerReturnTotals(qualityWorkflow, 'rejected')
   const approvedReturns = approvedCustomerReturnTotals(qualityWorkflow)
   for (const receipt of materialReceipts) {
@@ -11822,8 +11894,6 @@ function buildOperationSummary({
       byLine,
       approval.projectLineId,
     ).qcSignedQuantity += approval.quantity
-  for (const summary of byLine.values())
-    summary.requestBalance = summary.projectQuantity - summary.requestedQuantity
   if (projectChanges?.length || stockTransfers?.length) {
     const state = {
       lines,
@@ -11846,7 +11916,10 @@ function buildOperationSummary({
         continue
       const summary = ensureOperationLineSummary(byLine, row.line.id!)
       summary.receivedQuantity = row.retained
-      summary.requestBalance = row.toRequest
+      summary.requestBalance = roundMaterialQuantity(
+        row.toRequest,
+        row.line.unit,
+      )
     }
   }
   return { byLine }
@@ -12365,16 +12438,12 @@ function mergeOverviewDocuments(
   return Array.from(documents.values())
 }
 
-function getProjectLineId(line: SubobjectMaterialMetric) {
-  return line.id ?? getMaterialIdentityKey(line)
-}
-
 function buildRequestReferenceQuantities(
   lines: Array<SubobjectMaterialMetric>,
 ) {
   const projectQuantityByIdentity = new Map<string, number>()
   for (const line of lines) {
-    const key = getMaterialIdentityKey(line)
+    const key = getProjectMaterialKey(line)
     projectQuantityByIdentity.set(
       key,
       (projectQuantityByIdentity.get(key) ?? 0) + line.plannedQuantity,
@@ -12384,10 +12453,12 @@ function buildRequestReferenceQuantities(
     lines.map((line) => [
       getProjectLineId(line),
       {
-        projectQuantity:
-          projectQuantityByIdentity.get(getMaterialIdentityKey(line)) ??
-          line.plannedQuantity,
-        cipherQuantity: line.plannedQuantity,
+        projectQuantity: roundMaterialQuantity(
+          projectQuantityByIdentity.get(getProjectMaterialKey(line)) ??
+            line.plannedQuantity,
+          line.unit,
+        ),
+        cipherQuantity: roundMaterialQuantity(line.plannedQuantity, line.unit),
         unit: line.unit,
       },
     ]),
@@ -12766,8 +12837,11 @@ function getReceiptRequestRest(
 ) {
   const received =
     (receiptByRequest.get(request.id) ?? 0) - (editingReceipt?.quantity ?? 0)
-  return requestReceiptProgress(effectiveRequestQuantity(request), received)
-    .remaining
+  return requestReceiptProgress(
+    effectiveRequestQuantity(request),
+    received,
+    request.projectUnit,
+  ).remaining
 }
 
 function receiptWorkItemMatchesSearch(
@@ -12886,7 +12960,7 @@ function getOverRequestState({
     availableOverride ??
     summaryByLine.get(lineId)?.requestBalance ??
     line.plannedQuantity
-  const shortage = parsedQuantity - available
+  const shortage = roundMaterialQuantity(parsedQuantity - available, line.unit)
 
   if (shortage <= 0) {
     return null
@@ -13203,8 +13277,8 @@ function parseNullableNumber(value: string) {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-function formatOptionalQuantity(value: number | null) {
-  return value === null ? '-' : formatAlternativeQuantity(value)
+function formatOptionalQuantity(value: number | null, unit?: string) {
+  return value === null ? '-' : formatMaterialQuantity(value, unit)
 }
 
 function MaterialModal({
@@ -13367,6 +13441,7 @@ function MaterialModal({
                           </div>
                           <div className="mt-0.5 text-[13px] leading-5 text-slate-500">
                             {row.materialType || 'Тип не указан'}
+                            {row.orderCode && ` · Код заказа: ${row.orderCode}`}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center">
@@ -13491,6 +13566,15 @@ function MaterialModal({
                               ...form,
                               projectMaterialName: event.target.value,
                             })
+                          }
+                        />
+                      </Field>
+                      <Field label="Код заказа">
+                        <Input
+                          aria-label="Код заказа"
+                          value={form.orderCode}
+                          onChange={(event) =>
+                            onChange({ ...form, orderCode: event.target.value })
                           }
                         />
                       </Field>
@@ -13938,6 +14022,9 @@ function ImportDraftRowCard({
           <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-600">
             <span>Позиция №{entry.row.rowNumber}</span>
             <span>Шифр: {entry.row.cipher || 'не указан'}</span>
+            {entry.row.orderCode && (
+              <span>Код заказа: {entry.row.orderCode}</span>
+            )}
             <span>Количество: {formatQuantity(entry.row.quantity)}</span>
             <span>Единица измерения: {entry.row.unit || 'не указана'}</span>
           </div>
@@ -14826,14 +14913,12 @@ function createMaterialImportDraft(
     alloys: Array<string>
     ciphers: Array<string>
     documents: Array<string>
-    existingMaterials: Array<MaterialMatrixRow>
+    existingLines: Array<SubobjectMaterialMetric>
     units: Array<string>
   },
 ): MaterialImportDraft {
   const validation = validateImportDraft(importRows)
-  const existingKeys = new Set(
-    context.existingMaterials.map((material) => material.key),
-  )
+  const existingKeys = new Set(context.existingLines.map(getProjectMaterialKey))
   const missingCiphers = unique(
     validation.rows
       .map((row) => row.cipher)
@@ -14855,8 +14940,11 @@ function createMaterialImportDraft(
       .filter((value) => value && !hasExactOption(context.alloys, value)),
   )
 
-  const draftRows = validation.rows.map((row) => {
-    const identityKey = getMaterialIdentityKey(buildIdentityLineFromImport(row))
+  const draftRows = resolveImportOrderCodes(
+    validation.rows,
+    context.existingLines,
+  ).map((row) => {
+    const identityKey = getProjectMaterialKey(buildIdentityLineFromImport(row))
     const referenceErrors = getMaterialImportReferenceErrors(row, context)
     const errors = [...row.errors, ...referenceErrors]
     const isExistingCombination = existingKeys.has(identityKey)
@@ -15079,7 +15167,7 @@ function getMaterialFormSaveHint({
   }
 
   if (!editing) {
-    const nextGroupKey = getMaterialIdentityKey(buildIdentityLineFromForm(form))
+    const nextGroupKey = getProjectMaterialKey(buildIdentityLineFromForm(form))
     const duplicate = existingMaterials.find((row) => row.key === nextGroupKey)
 
     if (duplicate) {
@@ -15124,6 +15212,7 @@ function materialCombinationMatchesSearch(
     [
       row.materialType,
       row.materialId,
+      row.orderCode,
       row.projectMaterialName,
       row.normativeDocument,
       row.unit,
@@ -15155,13 +15244,14 @@ function buildMaterialMatrix(
   const rowMap = new Map<string, MaterialMatrixRow>()
 
   for (const line of lines) {
-    const key = getMaterialIdentityKey(line)
+    const key = getProjectMaterialKey(line)
     const current =
       rowMap.get(key) ??
       ({
         key,
         firstLineId: line.id ?? '',
         lineIds: [],
+        orderCode: line.orderCode ?? '',
         material: line.material,
         materialId: line.materialId ?? '',
         projectMaterialName: line.projectMaterialName ?? '',
@@ -15207,6 +15297,7 @@ function buildIdentityLineFromForm(
     cipher: 'identity-preview',
     category: form.materialType.trim() || 'Материалы',
     materialId: optionalText(form.materialId),
+    orderCode: optionalText(form.orderCode),
     projectMaterialName: optionalText(form.projectMaterialName),
     changeNumber: null,
     materialType: optionalText(form.materialType),
@@ -15245,6 +15336,9 @@ function getChangedMaterialCellKeys(
     changed.push('materialId')
   }
 
+  if ((line.orderCode ?? '') !== form.orderCode.trim()) {
+    changed.push('orderCode')
+  }
   if ((line.projectMaterialName ?? '') !== form.projectMaterialName.trim()) {
     changed.push('projectMaterialName')
   }
@@ -15309,10 +15403,4 @@ function formatQuantity(value: number) {
   return new Intl.NumberFormat('ru-RU', {
     maximumFractionDigits: 3,
   }).format(value)
-}
-
-function formatAlternativeQuantity(value: number) {
-  return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 }).format(
-    value,
-  )
 }

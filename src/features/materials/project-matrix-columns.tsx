@@ -8,6 +8,7 @@ export const projectMatrixColumns = [
     width: 390,
     align: 'left',
   },
+  { key: 'orderCode', label: 'Код заказа', width: 150, align: 'left' },
   {
     key: 'normativeDocument',
     label: 'Нормативный документ',

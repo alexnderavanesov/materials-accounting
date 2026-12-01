@@ -59,6 +59,7 @@ export function requestRemainingQuantities(
   requests: ReadonlyArray<{
     id: string
     quantity: number
+    projectUnit?: string
     projectCancellations?: RequestCancellation[]
   }>,
   received: ReadonlyMap<string, number>,
@@ -69,6 +70,7 @@ export function requestRemainingQuantities(
       requestReceiptProgress(
         effectiveRequestQuantity(request),
         received.get(request.id) ?? 0,
+        request.projectUnit,
       ).remaining,
     ]),
   )

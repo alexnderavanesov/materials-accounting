@@ -92,6 +92,7 @@ type WorksheetWithRangeValidations = ExcelJS.Worksheet & {
 const fixedExportHeaders = [
   'Тип материала',
   'Наименование по проекту',
+  'Код заказа',
   'Нормативный документ',
   'Ед. изм.',
   'Состав',
@@ -110,6 +111,7 @@ const headerMap: Partial<Record<string, keyof ImportRowInput>> = {
   id_материала: 'materialId',
   идентификатор_материала: 'materialId',
   код_материала: 'materialId',
+  код_заказа: 'orderCode',
   id: 'materialId',
   наименование_по_проекту: 'projectMaterialName',
   проектное_наименование: 'projectMaterialName',
@@ -219,18 +221,21 @@ function projectImportField(header: string) {
   ]
 }
 
-// sheet_to_json otherwise turns Excel error cells into empty optional weights.
-function preserveUnitWeightErrors(sheet: XLSX.WorkSheet) {
+// Preserve displayed order codes and keep Excel errors visible during weight validation.
+function prepareProjectImportCells(sheet: XLSX.WorkSheet) {
   if (!sheet['!ref']) return
   const { s, e } = XLSX.utils.decode_range(sheet['!ref'])
   for (let c = s.c; c <= e.c; c++) {
     const column = XLSX.utils.encode_col(c)
     const header = XLSX.utils.format_cell(sheet[`${column}${s.r + 1}`])
-    if (projectImportField(header) !== 'unitWeight') continue
+    const field = projectImportField(header)
+    if (field !== 'unitWeight' && field !== 'orderCode') continue
     for (let r = s.r + 1; r <= e.r; r++) {
       const address = `${column}${r + 1}`
       const cell: XLSX.CellObject | undefined = sheet[address]
-      if (cell?.t === 'e') {
+      if (field === 'orderCode' && cell?.t === 'n') {
+        sheet[address] = { t: 's', v: XLSX.utils.format_cell(cell) }
+      } else if (field === 'unitWeight' && cell?.t === 'e') {
         sheet[address] = { t: 's', v: cell.w || 'Ошибка Excel' }
       }
     }
@@ -247,7 +252,7 @@ export function parseProjectMaterialsWorkbook(buffer: ArrayBuffer) {
 
   const sheet = workbook.Sheets[sheetName]
   if (!sheet) throw new Error('Лист Excel не найден')
-  preserveUnitWeightErrors(sheet)
+  prepareProjectImportCells(sheet)
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
     defval: '',
   })
@@ -507,7 +512,12 @@ export async function createMaterialRequestTemplateWorkbook({
     type: 'pattern',
   }
 
+  worksheet.autoFilter = {
+    from: 'A5',
+    to: { row: worksheet.rowCount, column: columns.length },
+  }
   await worksheet.protect('', {
+    autoFilter: true,
     selectLockedCells: true,
     selectUnlockedCells: true,
   })
@@ -900,8 +910,9 @@ function buildExportRows(
   const groups = new Map<string, Record<string, string | number>>()
 
   for (const line of lines) {
-    const key = [
+    const key = JSON.stringify([
       line.materialType ?? line.category,
+      line.orderCode ?? '',
       line.materialId ?? '',
       line.projectMaterialName ?? '',
       line.normativeDocument ?? '',
@@ -910,12 +921,13 @@ function buildExportRows(
       line.unitWeight ?? '',
       line.alternativeUnit ?? '',
       line.alternativeUnitFactor ?? '',
-    ].join('|')
+    ])
     const row =
       groups.get(key) ??
       ({
         'Тип материала': line.materialType ?? line.category,
         'Наименование по проекту': line.projectMaterialName ?? '',
+        'Код заказа': line.orderCode ?? '',
         'Нормативный документ': line.normativeDocument ?? '',
         'Ед. изм.': line.unit,
         Состав: line.material,
@@ -963,6 +975,7 @@ async function createWorkbook(
     header,
     key: header,
     width: getWorkbookColumnWidth(header),
+    ...(header === 'Код заказа' ? { style: { numFmt: '@' } } : {}),
   }))
   worksheet.getRow(1).font = { bold: true }
   worksheet.getRow(1).height = 24

@@ -1,0 +1,10 @@
+{
+  "name": "@materials/workbook-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./worker.cjs",
+  "types": "./worker.d.cts",
+  "dependencies": {
+    "@matbee/libreoffice-converter": "2.7.2"
+  }
+}

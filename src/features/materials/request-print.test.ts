@@ -71,6 +71,7 @@ function fixture() {
         material: '09Г2С',
         materialType: 'Отводы',
         normativeDocument: 'ГОСТ',
+        orderCode: '0017',
         alternativeUnit: 'кг',
         alternativeUnitFactor: 2.5,
       },
@@ -165,7 +166,7 @@ describe('Excel print template', () => {
     expect(sheet.pageSetup.printTitlesRow).toBe('7:7')
     expect(sheet.getRow(8).height).toBeGreaterThan(33)
     expect(sheet.getCell('B52').border.bottom?.style).toBe('thin')
-    expect(sheet.getCell('G52').value).toBeNull()
+    expect(sheet.getCell('G52').value).toBe('0017')
     expect(sheet.getCell('B2').value).toBe('ООО "Югмонтажстрой"')
     expect(sheet.getCell('A5').text).toContain(
       'Договор № 25/НИ260 от 19.08.2025г.',
@@ -319,6 +320,36 @@ describe('Excel print template', () => {
 })
 
 describe('request print data', () => {
+  it('prints the order code of each linked project line for identical materials and leaves missing codes blank', async () => {
+    const workspace = fixture()
+    workspace.lines.push(
+      { ...workspace.lines[0]!, id: 'other-order', orderCode: '0028-А' },
+      { ...workspace.lines[0]!, id: 'no-order', orderCode: null },
+    )
+    workspace.materialRequests = [
+      'other-order',
+      'line',
+      'no-order',
+      'deleted',
+    ].map((projectLineId, index) => ({
+      ...workspace.materialRequests[0]!,
+      id: String(index),
+      projectLineId,
+    }))
+    const data = buildRequestPrintData(workspace, '0')
+    const sheet = (
+      await workbook(
+        await fillPrintWorkbook(
+          await createDefaultPrintWorkbook(),
+          defaultPrintConfig,
+          data,
+        ),
+      )
+    ).worksheets[0]!
+    expect([8, 9, 10, 11].map((row) => sheet.getCell(`G${row}`).value)).toEqual(
+      ['0028-А', '0017', null, null],
+    )
+  })
   it('prints the complete group, recalculates current and historical coefficients without changing saved data', () => {
     const workspace = fixture(),
       before = JSON.stringify(workspace)
@@ -360,6 +391,21 @@ describe('request print data', () => {
 })
 
 describe('template persistence and print API', () => {
+  it('recognizes the batch column in older templates and respects explicit mappings', async () => {
+    const book = await workbook(await createDefaultPrintWorkbook())
+    const sheet = book.worksheets[0]!
+    sheet.getCell('G7').value = 'Комментарий'
+    sheet.getCell('I7').value = 'Номер\nпартии'
+    const legacy = structuredClone(defaultPrintConfig)
+    legacy.columns.note = ''
+    delete legacy.columns.orderCode
+    expect(validatePrintConfig(book, legacy).columns.orderCode).toBe('I')
+    legacy.columns.note = 'I'
+    expect(validatePrintConfig(book, legacy).columns.orderCode).toBeUndefined()
+    legacy.columns.note = ''
+    legacy.columns.orderCode = ''
+    expect(validatePrintConfig(book, legacy).columns.orderCode).toBe('')
+  })
   it('keeps saved v1 templates with separate fields readable and does not replace their layout', async () => {
     const dir = await directory(),
       book = new ExcelJS.Workbook(),
@@ -582,16 +628,42 @@ describe('waiting for saved request data', () => {
 })
 
 describe('PDF converter', () => {
-  it('reports a missing converter and cleans temporary files', async () => {
+  it('returns a downloadable PDF and Excel for a saved request without system LibreOffice', async () => {
     const dir = await directory()
-    await expect(
-      convertRequestPdf(await createDefaultPrintWorkbook(), {
-        executable: join(dir, 'missing-soffice'),
-        tempRoot: dir,
+    const workspace = createWorkspaceStore(dir)
+    const templates = createPrintTemplateStore(dir)
+    await workspace.save(fixture(), null)
+    const saved = await workspace.load()
+    const template = await templates.load()
+    const handler = createRequestPrintHandler({
+      workspace,
+      templates,
+      convert: (bytes) =>
+        convertRequestPdf(bytes, {
+          executable: join(dir, 'missing-soffice'),
+          tempRoot: dir,
+        }),
+    })
+    const response = await handler(
+      apiRequest({
+        action: 'print',
+        format: 'bundle',
+        entryId: 'one',
+        workspaceRevision: saved.revision,
+        templateRevision: template.revision,
       }),
-    ).rejects.toThrow('LibreOffice')
-    expect(await readdir(dir)).toEqual([])
-  })
+    )
+    expect(response.status).toBe(200)
+    const bundle = await response.json()
+    expect(bundle.pdfError).toBeUndefined()
+    expect(Buffer.from(bundle.pdf, 'base64').subarray(0, 5).toString()).toBe(
+      '%PDF-',
+    )
+    const sheet = (await workbook(Buffer.from(bundle.excel, 'base64')))
+      .worksheets[0]!
+    expect(sheet.getCell('B9').value).toBe('Удалённый материал')
+    expect(await readdir(dir)).toEqual(['workspace.json'])
+  }, 45000)
   it('terminates a stalled conversion and cleans up its temporary profile', async () => {
     const dir = await directory(),
       executable = join(dir, 'slow-converter')
@@ -648,6 +720,7 @@ describe('PDF converter', () => {
         const text = pages.join('\n')
         expect(text).toContain('Согласовано')
         expect(text).toContain(`Отвод ${count}.`)
+        expect(text).toContain('0017')
         expect(text).toMatch(/1[.,]25/)
         expect(count === 1 ? pages.length === 1 : pages.length > 1).toBe(true)
         for (const page of pages.slice(1))

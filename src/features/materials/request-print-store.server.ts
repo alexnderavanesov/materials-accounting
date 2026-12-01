@@ -39,7 +39,7 @@ export function builtinPrintTemplate() {
       fileName: 'Шаблон заявки.xlsx',
       base64: bytes.toString('base64'),
       config: defaultPrintConfig,
-      revision: 'builtin-v2',
+      revision: 'builtin-v3',
       sheet: describePrintSheet(await readPrintWorkbook(bytes)),
     }
   })())
@@ -71,9 +71,10 @@ export function createPrintTemplateStore(directory: string) {
     try {
       const data = storedSchema.parse(JSON.parse(raw))
       const book = await readPrintWorkbook(decodeTemplate(data.base64))
-      validatePrintConfig(book, data.config)
+      const config = validatePrintConfig(book, data.config)
       return {
         ...data,
+        config,
         sheet: describePrintSheet(book),
         revision: createHash('sha256').update(raw).digest('hex'),
       }
@@ -90,7 +91,7 @@ export function createPrintTemplateStore(directory: string) {
   ) {
     const data = storedSchema.parse(input)
     const book = await readPrintWorkbook(decodeTemplate(data.base64))
-    validatePrintConfig(book, data.config)
+    data.config = validatePrintConfig(book, data.config)
     const operation = (queues.get(file) ?? Promise.resolve()).then(async () => {
       const current = await load()
       const raw = JSON.stringify(data)

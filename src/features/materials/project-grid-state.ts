@@ -101,6 +101,7 @@ export type MaterialMatrixRow = {
   lineIds: Array<string>
   material: string
   materialId: string
+  orderCode: string
   projectMaterialName: string
   changeNumber: string
   materialType: string

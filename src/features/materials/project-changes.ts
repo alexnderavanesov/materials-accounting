@@ -1,4 +1,8 @@
-import { getMaterialIdentityKey } from './project-material-data'
+import { roundMaterialQuantity } from './material-quantity'
+import {
+  getMaterialIdentityKey,
+  getProjectMaterialKey,
+} from './project-material-data'
 import {
   customerReturnTotals,
   receivedByRequest,
@@ -27,6 +31,7 @@ import type {
 } from './project-change-types'
 
 export type ProjectRequest = {
+  projectUnit?: string
   id: string
   projectLineId: string
   quantity: number
@@ -70,6 +75,7 @@ export function projectPosition(
     category,
     projectMaterialName,
     materialId,
+    orderCode,
     materialType,
     normativeDocument,
     material,
@@ -86,6 +92,7 @@ export function projectPosition(
     category,
     projectMaterialName: projectMaterialName || material,
     materialId,
+    orderCode,
     materialType,
     normativeDocument,
     material,
@@ -583,7 +590,7 @@ export function validateProjectChanges(
     const key = JSON.stringify([
       line.project,
       line.cipher,
-      getMaterialIdentityKey(line),
+      getProjectMaterialKey(line),
     ])
     const entries = identityGroups.get(key) ?? []
     entries.push(line.id!)
@@ -592,7 +599,14 @@ export function validateProjectChanges(
   for (const entries of identityGroups.values())
     if (
       entries.length > 1 &&
-      entries.some((id) => newChangedIds.has(id) && !oldLines.has(id))
+      entries.some((id) => {
+        if (!newChangedIds.has(id)) return false
+        const old = oldLines.get(id)
+        return (
+          !old ||
+          getProjectMaterialKey(old) !== getProjectMaterialKey(lines.get(id)!)
+        )
+      })
     )
       fail(
         'Такой материал уже есть в шифре. Измените количество существующей позиции; для замены задайте новые характеристики.',
@@ -722,7 +736,14 @@ export function validateProjectChanges(
       fail('Сокращение превышает исходное количество заявки.')
     if (
       cancellations.length &&
-      (received.get(request.id) ?? 0) > effectiveRequestQuantity(request)
+      roundMaterialQuantity(
+        received.get(request.id) ?? 0,
+        request.projectUnit,
+      ) >
+        roundMaterialQuantity(
+          effectiveRequestQuantity(request),
+          request.projectUnit,
+        )
     )
       fail(
         'Получение превышает действующее количество заявки после сокращения.',
