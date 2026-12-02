@@ -330,6 +330,7 @@ export async function buildDocumentArchive(input: ArchiveInput) {
     { header: 'Документ', key: 'label', width: 65 },
     { header: 'Файлы в архиве', key: 'paths', width: 80 },
     { header: 'Примечание', key: 'status', width: 65 },
+    { header: 'Номер партии', key: 'orderCode', width: 22 },
   ]
   const byMaterial = new Map(
     input.registry.materials.map((row) => [row.id, row]),
@@ -340,6 +341,7 @@ export async function buildDocumentArchive(input: ArchiveInput) {
     )) {
       const material = byMaterial.get(id)!
       sheet.addRow({
+        orderCode: material.orderCode ?? '',
         name: material.name.slice(0, 32000),
         cipher: material.cipher.slice(0, 32000),
         kind: documentCategories[doc.kind],
@@ -348,7 +350,7 @@ export async function buildDocumentArchive(input: ArchiveInput) {
         status: statuses.get(doc.id)!.join('\n').slice(0, 32000),
       })
     }
-  sheet.autoFilter = { from: 'A1', to: 'F1' }
+  sheet.autoFilter = { from: 'A1', to: 'G1' }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
   sheet.getRow(1).font = { bold: true }
   sheet.eachRow((row) => {

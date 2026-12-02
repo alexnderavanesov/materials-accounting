@@ -136,6 +136,7 @@ export function ReturnsTable({
         matchesOperationMaterial(row, view) &&
         [
           row.name,
+          row.line?.orderCode,
           row.cipher,
           row.materialType,
           row.document,
@@ -167,6 +168,11 @@ export function ReturnsTable({
         rowId={(row) => row.id}
         pagination
         columns={[
+          {
+            id: 'orderCode',
+            title: 'Номер партии',
+            value: (row) => row.line?.orderCode,
+          },
           {
             id: 'name',
             title: 'Материал',

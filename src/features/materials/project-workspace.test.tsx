@@ -48,6 +48,7 @@ import {
 } from './workspace-snapshot'
 import { ProjectWorkspace } from './project-workspace'
 import {
+  loadProjectWorkspaceSnapshot,
   saveProjectWorkspaceSnapshot,
   saveProjectWorkspaceChanges,
   loadProjectWorkspaceChanges,
@@ -85,6 +86,7 @@ vi.mock('./receipt-scans', async (importOriginal) => {
   }
 })
 vi.mock('./functions', () => ({
+  loadProjectWorkspaceSnapshot: vi.fn(),
   saveProjectWorkspaceSnapshot: vi.fn(),
   saveProjectWorkspaceChanges: vi.fn(),
   loadProjectWorkspaceChanges: vi.fn(),
@@ -603,6 +605,7 @@ it('saves and reopens a mixed request with its common note and protects populate
 it('opens only saved request materials and preserves edits while adding and reopening a request', async () => {
   const workspace = conversionWorkspace()
   workspace.lines = base().lines
+  workspace.lines[1]!.orderCode = '0017-Б'
   mount(workspace)
   fireEvent.click(screen.getByRole('button', { name: /^Заявки/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Редактировать' }))
@@ -639,11 +642,12 @@ it('opens only saved request materials and preserves edits while adding and reop
   )
   changeField(
     within(dialog).getByPlaceholderText(
-      'Поиск по наименованию, нормативному документу, составу или массе',
+      'Поиск по наименованию, номеру партии, нормативному документу, составу или массе',
     ),
-    { target: { value: 'Бета' } },
+    { target: { value: '0017-Б' } },
   )
   expect(quantities()).toHaveLength(1)
+  expect(quantities()[0]!.value).toBe('3')
   reviewWorkflow()
   fireEvent.click(
     within(dialog).getByRole('button', {
@@ -1862,7 +1866,7 @@ it('keeps same-cipher order positions separate in the grid, search and material 
   await editGridMaterial('Альфа')
   const passport = screen.getByRole('dialog')
   const input = within(passport).getByRole<HTMLInputElement>('textbox', {
-    name: 'Код заказа',
+    name: 'Номер партии',
   })
   expect(input.value).toBe('0018')
   changeField(input, { target: { value: '0018-А' } })
@@ -2602,7 +2606,7 @@ describe('cipher reference removal', () => {
     )
     changeField(
       within(create).getByPlaceholderText(
-        'Поиск по наименованию, нормативному документу, составу или массе',
+        'Поиск по наименованию, номеру партии, нормативному документу, составу или массе',
       ),
       { target: { value: 'Альфа' } },
     )
@@ -3065,6 +3069,7 @@ describe('receipts grouped by material', () => {
   it('offers only requests with an outstanding item in the new receipt picker, including search', async () => {
     const workspace = conversionWorkspace()
     workspace.lines.push(base().lines[1]!)
+    workspace.lines[1]!.orderCode = '0007-Б'
     workspace.materialRequests[0]!.quantity = 0.8
     const request = workspace.materialRequests[0]!
     workspace.materialRequests.push(
@@ -3119,7 +3124,8 @@ describe('receipts grouped by material', () => {
     })
     changeField(search, { target: { value: 'CONVERSION' } })
     expect(screen.getByText('Ничего не найдено')).toBeTruthy()
-    changeField(search, { target: { value: 'PARTIAL' } })
+    changeField(search, { target: { value: '0007-Б' } })
+    expect(screen.queryByRole('option', { name: /^OPEN/ })).toBeNull()
     fireEvent.click(screen.getByRole('option', { name: /PARTIAL/ }))
     expect(
       dialog.getByText('Найдено 1 из 1 позиций. Заполнено: 0.'),
@@ -6293,7 +6299,7 @@ describe('workspace user workflows', () => {
     })
     fireEvent.click(searchButton)
     const search = within(dialog).getByPlaceholderText(
-      'Поиск по наименованию, нормативному документу, составу или массе',
+      'Поиск по наименованию, номеру партии, нормативному документу, составу или массе',
     )
     expect(document.activeElement).toBe(search)
     expect(searchButton.getAttribute('aria-expanded')).toBe('true')
@@ -6905,9 +6911,12 @@ it('paginates 10000 overview materials without mounting off-page cards or saving
   view = mount(workspace, true)
   expect(cards()).toHaveLength(50)
   expect(screen.getAllByText('Страница 200 из 200')).toHaveLength(1)
-  changeField(screen.getByPlaceholderText(/Поиск по наименованию, шифру/), {
-    target: { value: 'Материал 1000' },
-  })
+  changeField(
+    screen.getByPlaceholderText(/Поиск по наименованию, номеру партии, шифру/),
+    {
+      target: { value: 'Материал 1000' },
+    },
+  )
   expect(cards()).toHaveLength(1)
   expect(screen.getByText('Материал 1000')).toBeTruthy()
   expect(screen.getByText('1–1 из 1')).toBeTruthy()
@@ -7129,9 +7138,12 @@ it('counts unique materials, prioritizes unreceived requests and keeps project c
   view = mount(workspace, true)
   expect(names()).toEqual(['Бета', 'Альфа', 'Гамма'])
   expect(remaining().getAttribute('aria-pressed')).toBe('true')
-  changeField(screen.getByPlaceholderText(/Поиск по наименованию, шифру/), {
-    target: { value: 'Бета' },
-  })
+  changeField(
+    screen.getByPlaceholderText(/Поиск по наименованию, номеру партии, шифру/),
+    {
+      target: { value: 'Бета' },
+    },
+  )
   expect(names()).toEqual(['Бета'])
   const pagination = screen.getByRole('navigation', {
     name: 'Страницы: Общие данные',
@@ -7257,6 +7269,60 @@ describe('PostgreSQL editing in the real workspace UI', () => {
     )
     return workspace
   }
+  it('opens the current server version without downloading a copy and lets a failed load be retried', async () => {
+    const workspace = mountPostgres()
+    fireEvent.click(screen.getByRole('button', { name: 'Проектная база' }))
+    const generation = '57befc60-4ca1-4428-8b2e-fad7474a3e6e'
+    vi.mocked(loadProjectWorkspaceChanges).mockResolvedValue({
+      accountingGeneration: generation,
+      revision: 'pg:2',
+      records: [],
+      groups: {},
+      hasMore: false,
+    })
+    vi.mocked(loadProjectWorkspaceSnapshot)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({
+        accountingGeneration: generation,
+        revision: 'pg:2',
+        storage: 'postgres',
+        versions: {},
+        groups: {},
+        workspace: {
+          ...workspace,
+          lines: workspace.lines.map((line) => ({
+            ...line,
+            plannedQuantity: 42,
+          })),
+        },
+      })
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+    try {
+      fireEvent.focus(window)
+      const open = await screen.findByRole('button', {
+        name: 'Продолжить с версией сервера',
+      })
+      expect(
+        screen.queryByRole('button', { name: 'Повторить сохранение' }),
+      ).toBeNull()
+      fireEvent.click(open)
+      await screen.findByText(/Не удалось загрузить версию сервера/)
+      expect(
+        screen.getByRole('button', { name: 'Скачать текущую копию' }),
+      ).toBeTruthy()
+      fireEvent.click(open)
+      await waitFor(async () =>
+        expect((await gridCell('Альфа', 'cipher:ТЕСТ')).textContent).toBe('42'),
+      )
+      expect(
+        screen.queryByRole('button', { name: 'Скачать текущую копию' }),
+      ).toBeNull()
+      expect(download).not.toHaveBeenCalled()
+      expect(saveProjectWorkspaceChanges).not.toHaveBeenCalled()
+    } finally {
+      download.mockRestore()
+    }
+  })
   it('saves only the edited material and leaves the legacy full-snapshot API unused', async () => {
     mountPostgres()
     expect(saveProjectWorkspaceChanges).not.toHaveBeenCalled()

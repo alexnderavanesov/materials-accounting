@@ -103,9 +103,9 @@ import {
 import type { DocumentNumbering, NumberHistory } from './document-numbering'
 import {
   buildIdentityLineFromImport,
-  getMaterialIdentityKey,
   getProjectLineId,
   getProjectMaterialKey,
+  getMaterialGroupKey,
   previewMaterialImportRows,
   resolveImportOrderCodes,
   withStableId,
@@ -286,6 +286,7 @@ import type { QualityWorkflow } from './quality-workflow'
 import { InspectionWorkspace, QualitySettings } from './quality-workflow-ui'
 import type { WorkspaceSaveStatus } from './workspace-saver'
 import {
+  loadProjectWorkspaceSnapshot,
   saveProjectWorkspaceSnapshot,
   saveProjectWorkspaceChanges,
   loadProjectWorkspaceChanges,
@@ -359,6 +360,7 @@ type RequestDocumentGroup = {
   requester: string
 }
 type RequestGroupMeta = {
+  orderCodes: string[]
   group: RequestDocumentGroup
   materialType: string
   searchText: string
@@ -668,17 +670,32 @@ export function ProjectWorkspace({
   initialStoredData: LoadedWorkspace
   navigation?: WorkspaceNavigation
 }) {
+  const [serverVersion, setServerVersion] = useState({
+    data: initialStoredData,
+    load: 0,
+  })
   return (
     <WorkspaceNavigationProvider navigation={navigation}>
-      <ProjectWorkspaceContent initialStoredData={initialStoredData} />
+      <ProjectWorkspaceContent
+        key={serverVersion.load}
+        initialStoredData={serverVersion.data}
+        resumeJournal={serverVersion.load === 0}
+        onOpenServerVersion={(data) =>
+          setServerVersion((current) => ({ data, load: current.load + 1 }))
+        }
+      />
     </WorkspaceNavigationProvider>
   )
 }
 
 function ProjectWorkspaceContent({
   initialStoredData,
+  resumeJournal,
+  onOpenServerVersion,
 }: {
   initialStoredData: LoadedWorkspace
+  resumeJournal: boolean
+  onOpenServerVersion: (data: LoadedWorkspace) => void
 }) {
   const collaborative = initialStoredData.storage === 'postgres'
   const [loadedWorkspace] = useState(() => {
@@ -979,10 +996,11 @@ function ProjectWorkspaceContent({
   )
   const [saveStatus, setSaveStatus] = useState<WorkspaceSaveStatus>('saved')
   const [saveMessage, setSaveMessage] = useState('')
+  const [openingServerVersion, setOpeningServerVersion] = useState(false)
   const [editConflicts, setEditConflicts] = useState<EditConflict[]>([])
   const [cacheWarning, setCacheWarning] = useState(false)
   const [pendingJournal] = useState<EditJournal | null>(() => {
-    if (!collaborative) return null
+    if (!collaborative || !resumeJournal) return null
     try {
       return JSON.parse(
         localStorage.getItem(editJournalKey(workspaceClientId)) ?? 'null',
@@ -1349,6 +1367,17 @@ function ProjectWorkspaceContent({
     link.download = 'materials-recovery.json'
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  async function openServerVersion() {
+    setOpeningServerVersion(true)
+    try {
+      onOpenServerVersion(await loadProjectWorkspaceSnapshot())
+    } catch {
+      setSaveMessage(
+        'Не удалось загрузить версию сервера. Попробуйте ещё раз или скачайте текущую копию.',
+      )
+      setOpeningServerVersion(false)
+    }
   }
   useEffect(() => {
     if (!collaborationReady) return
@@ -2391,6 +2420,18 @@ function ProjectWorkspaceContent({
                   >
                     Скачать текущую копию
                   </Button>
+                  {saveStatus === 'outdated' && (
+                    <Button
+                      variant="outline"
+                      className="ml-3"
+                      disabled={openingServerVersion}
+                      onClick={() => void openServerVersion()}
+                    >
+                      {openingServerVersion
+                        ? 'Загрузка…'
+                        : 'Продолжить с версией сервера'}
+                    </Button>
+                  )}
                   {saveStatus === 'error' ? (
                     <>
                       <Button
@@ -3739,7 +3780,7 @@ function OperationsSection({
               onOpenOverviewLine={(line) => {
                 navigate({
                   tab: 'overview',
-                  focus: getMaterialIdentityKey(line),
+                  focus: getMaterialGroupKey(line),
                 })
               }}
             />
@@ -3783,7 +3824,7 @@ function OperationsSection({
               onOpenOverviewLine={(line) => {
                 navigate({
                   tab: 'overview',
-                  focus: getMaterialIdentityKey(line),
+                  focus: getMaterialGroupKey(line),
                 })
               }}
             />
@@ -4202,7 +4243,7 @@ function OperationOverview({
             />
             <Input
               className="h-10 pl-10 text-sm"
-              placeholder="Поиск по наименованию, шифру, нормативному документу, составу или типу"
+              placeholder="Поиск по наименованию, номеру партии, шифру, нормативному документу, составу или типу"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -4279,6 +4320,11 @@ function OperationOverview({
               value: (row) => row.materialType,
             },
             { id: 'unit', title: 'Единица', value: (row) => row.unit },
+            {
+              id: 'orderCode',
+              title: 'Номер партии',
+              value: (row) => row.orderCode,
+            },
             {
               id: 'normativeDocument',
               title: 'Нормативный документ',
@@ -4429,6 +4475,9 @@ function OperationOverview({
                         <span className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-slate-500">
                           {row.deleted ? <DeletedProjectMaterialBadge /> : null}
                           <span>{row.materialType || 'Без типа'}</span>
+                          {row.orderCode && (
+                            <span>Номер партии {row.orderCode}</span>
+                          )}
                         </span>
                       </span>
                     </button>
@@ -5111,6 +5160,11 @@ function RequestsTable({
           )}
         </RowActions>
       ),
+    },
+    {
+      id: 'orderCode',
+      title: 'Номер партии',
+      value: ({ line }) => line?.orderCode,
     },
     {
       id: 'name',
@@ -6062,6 +6116,11 @@ function ReceiptsTable({
       width: 280,
     },
     {
+      id: 'orderCode',
+      title: 'Номер партии',
+      value: ({ line }) => line?.orderCode,
+    },
+    {
       id: 'name',
       title: 'По заявке',
       value: ({ request, line }) =>
@@ -6552,6 +6611,11 @@ function IssuesTable({
       ]}
       rowId={({ entry }) => entry.id}
       columns={[
+        {
+          id: 'orderCode',
+          title: 'Номер партии',
+          value: ({ line }) => line?.orderCode,
+        },
         { id: 'cipher', title: 'Шифр', value: ({ line }) => line?.cipher },
         {
           id: 'document',
@@ -6721,6 +6785,7 @@ const requestReviewColumnIds = [
   'quantity',
   'unit',
   'composition',
+  'orderCode',
   'normativeDocument',
   'note',
   'cipher',
@@ -7041,6 +7106,7 @@ function RequestModal({
           name: line.projectMaterialName || line.material || 'Материал',
           cipher: line.cipher,
           materialType: lineType,
+          orderCode: line.orderCode ?? '',
           normativeDocument: line.normativeDocument || '',
           composition: line.material,
           unit: line.unit,
@@ -7276,6 +7342,7 @@ function RequestModal({
             material: line.material,
             materialId: line.materialId,
             materialType: getRequestLineMaterialType(line),
+            orderCode: line.orderCode,
             normativeDocument: line.normativeDocument,
             plannedQuantity: roundMaterialQuantity(
               line.plannedQuantity,
@@ -7338,6 +7405,15 @@ function RequestModal({
         errors.push('Количество по заявке не может быть отрицательным.')
       }
 
+      if (
+        hasEditableData &&
+        line &&
+        row.orderCode !== undefined &&
+        row.orderCode !== (line.orderCode ?? '')
+      )
+        errors.push(
+          'Номер партии отличается от проектной позиции. Скачайте свежий шаблон.',
+        )
       if (hasEditableData && alternative?.error) errors.push(alternative.error)
       if (line && hasEditableData) {
         const exceeded = getDraftOverRequestState(line, String(quantity))
@@ -7368,7 +7444,11 @@ function RequestModal({
         },
         errors,
         line,
-        row: { ...row, quantity: row.quantity === null ? null : quantity },
+        row: {
+          ...row,
+          orderCode: row.orderCode ?? line?.orderCode ?? undefined,
+          quantity: row.quantity === null ? null : quantity,
+        },
         status: errors.length > 0 ? 'error' : 'ready',
       }
     })
@@ -7396,13 +7476,15 @@ function RequestModal({
 
     const materialId = normalizeOptionValue(row.materialId)
     const materialName = normalizeSearchValue(row.projectMaterialName)
+    if (!materialId && !(materialName && row.orderCode)) return null
     const matches = requestScopeLines.filter((line) => {
       const lineMaterialId = normalizeOptionValue(line.materialId ?? '')
       const lineName = normalizeSearchValue(line.projectMaterialName ?? '')
 
       return (
-        materialId.length > 0 &&
-        lineMaterialId === materialId &&
+        (!materialId || lineMaterialId === materialId) &&
+        (row.orderCode === undefined ||
+          row.orderCode === (line.orderCode ?? '')) &&
         (materialName.length === 0 || lineName === materialName)
       )
     })
@@ -7695,6 +7777,11 @@ function RequestModal({
                 width: 130,
                 minWidth: 110,
                 flex: 1,
+              },
+              {
+                id: 'orderCode',
+                title: 'Номер партии',
+                value: (line) => line.orderCode,
               },
               {
                 id: 'normativeDocument',
@@ -8021,7 +8108,7 @@ function RequestModal({
                     ref={requestSearchInputRef}
                     aria-label="Поиск материалов заявки"
                     className="h-10 bg-white pl-9 text-sm"
-                    placeholder="Поиск по наименованию, нормативному документу, составу или массе"
+                    placeholder="Поиск по наименованию, номеру партии, нормативному документу, составу или массе"
                     value={requestSearch}
                     onChange={(event) => setRequestSearch(event.target.value)}
                     onKeyDown={(event) => {
@@ -8236,6 +8323,11 @@ function RequestImportDialog({
                         numeric: true,
                         width: 120,
                         render: ({ row }) => <>{row.row.rowNumber}</>,
+                      },
+                      {
+                        id: 'orderCode',
+                        title: 'Номер партии',
+                        value: ({ row }) => row.row.orderCode,
                       },
                       {
                         id: 'name',
@@ -9151,6 +9243,7 @@ function ReceiptModal({
           altUnitFactor: getReceiptConversion(request, receipt)?.factor,
           ...getDeliveryDetails(key),
           materialId: request.materialId,
+          orderCode: lineById.get(request.projectLineId)?.orderCode,
           projectLineId: request.projectLineId,
           projectMaterialName: request.projectMaterialName,
           receivedQuantity:
@@ -9289,6 +9382,16 @@ function ReceiptModal({
         )
       }
 
+      if (
+        hasEditableData &&
+        item &&
+        row.orderCode !== undefined &&
+        row.orderCode !==
+          (lineById.get(item.request.projectLineId)?.orderCode ?? '')
+      )
+        errors.push(
+          'Номер партии отличается от проектной позиции. Скачайте свежий шаблон.',
+        )
       if (hasEditableData && quantity <= 0) {
         errors.push('Заполните поступившее количество больше нуля.')
       }
@@ -9364,6 +9467,10 @@ function ReceiptModal({
         request: item?.request ?? null,
         row: {
           ...row,
+          orderCode:
+            row.orderCode ??
+            (item && lineById.get(item.request.projectLineId)?.orderCode) ??
+            undefined,
           quantity: row.quantity === null ? null : quantity,
           date,
           appNumber: documentFields.appNumber,
@@ -9668,7 +9775,10 @@ function ReceiptModal({
         {step === 2 && (
           <fieldset disabled={receiptSubmitted || savingScans}>
             <ReceiptReview
-              receipts={reviewEntries}
+              receipts={reviewEntries.map((entry) => ({
+                ...entry,
+                orderCode: lineById.get(entry.projectLineId)?.orderCode,
+              }))}
               documents={localDocuments}
             />
           </fieldset>
@@ -9955,6 +10065,12 @@ function ReceiptModal({
                                     <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600">
                                       Шифр {request.cipher}
                                     </span>
+                                    {line?.orderCode && (
+                                      <RequestMetaPill
+                                        label="Номер партии"
+                                        value={line.orderCode}
+                                      />
+                                    )}
                                     <RequestMetaPill
                                       label="Нормативный документ"
                                       value={
@@ -10431,7 +10547,8 @@ function ReceiptRequestSearchPicker({
         onChange={(value) => (value ? onSelect(value) : onClear())}
         options={[
           { value: '', label: 'По всем заявкам' },
-          ...options.map(({ group, materialType }) => ({
+          ...options.map(({ group, materialType, orderCodes }) => ({
+            searchText: orderCodes.join(' '),
             value: group.number,
             label: `${group.number} · ${group.cipher} · ${materialType} · ${formatDate(group.date)}`,
           })),
@@ -10629,6 +10746,11 @@ function ReceiptImportDialog({
                         numeric: true,
                         width: 120,
                         render: ({ row }) => <>{row.row.rowNumber}</>,
+                      },
+                      {
+                        id: 'orderCode',
+                        title: 'Номер партии',
+                        value: ({ row }) => row.row.orderCode,
                       },
                       {
                         id: 'name',
@@ -11000,6 +11122,7 @@ function IssueModal({
           : receipt.id,
         receipt,
         name,
+        orderCode: line?.orderCode ?? '',
         cipher: cipherValue,
         materialType: type,
         documents,
@@ -11028,6 +11151,7 @@ function IssueModal({
             receipt.manufacturer,
             receipt.qualityDocument,
             line?.normativeDocument,
+            line?.orderCode,
           ].join(' '),
         ),
       }
@@ -11444,6 +11568,11 @@ function IssueModal({
             }}
             columns={[
               {
+                id: 'orderCode',
+                title: 'Номер партии',
+                value: (row) => row.orderCode,
+              },
+              {
                 id: 'name',
                 title: 'Материал',
                 width: 360,
@@ -11653,6 +11782,7 @@ function IssueModal({
 }
 
 type IssueTableRow = {
+  orderCode: string
   key: string
   receipt: MaterialReceiptEntry
   name: string
@@ -11776,6 +11906,7 @@ type OperationOverviewCipherRow = {
   projectQuantity: number
 }
 type OperationOverviewRow = {
+  orderCode: string
   totalM15Quantity: number
   indicators: OverviewIndicators
   ciphers: Array<OperationOverviewCipherRow>
@@ -12061,7 +12192,7 @@ function buildOperationOverviewRows({
   const activeLineIds = new Set<string>()
 
   for (const line of lines) {
-    const key = getMaterialIdentityKey(line)
+    const key = getMaterialGroupKey(line)
     const lineId = getProjectLineId(line)
     activeLineIds.add(lineId)
     const current =
@@ -12072,6 +12203,7 @@ function buildOperationOverviewRows({
         deleted: false,
         key,
         latestActivityTime: 0,
+        orderCode: line.orderCode ?? '',
         material: line.material,
         materialId: line.materialId ?? '',
         materialType: line.materialType ?? line.category,
@@ -12152,6 +12284,7 @@ function buildOperationOverviewRows({
         latestActivityTime: 0,
         material: '',
         materialId: descriptor.materialId,
+        orderCode: '',
         materialType: 'Удален из проектной базы',
         normativeDocument: '',
         projectMaterialName:
@@ -12559,6 +12692,11 @@ function buildRequestGroupMeta(
     return {
       group,
       materialType,
+      orderCodes: unique(
+        group.entries
+          .map((entry) => lineById.get(entry.projectLineId)?.orderCode ?? '')
+          .filter(Boolean),
+      ),
       materials: group.entries.map((entry) =>
         operationMaterial(lineById.get(entry.projectLineId), entry),
       ),
@@ -12575,6 +12713,7 @@ function buildRequestGroupMeta(
             entry.projectMaterialName,
             entry.note,
             lineById.get(entry.projectLineId)?.normativeDocument,
+            lineById.get(entry.projectLineId)?.orderCode,
             lineById.get(entry.projectLineId)?.material,
           ]),
         ].join(' '),
@@ -12710,6 +12849,7 @@ function buildOperationSearchMeta<T extends MaterialIssueEntry>(
           line?.category,
           line?.material,
           line?.normativeDocument,
+          line?.orderCode,
         ]
           .filter(Boolean)
           .join(' '),
@@ -12771,6 +12911,7 @@ function buildReceiptGroupMeta(
               line?.materialType,
               line?.material,
               line?.normativeDocument,
+              line?.orderCode,
               entry.factoryNumber,
               entry.manufacturer,
               entry.heatBatch,
@@ -12794,7 +12935,7 @@ function getReceiptRequestMaterialKey(
   line?: SubobjectMaterialMetric,
 ) {
   return JSON.stringify([
-    line ? getMaterialIdentityKey(line) : `deleted:${entry.projectLineId}`,
+    line ? getMaterialGroupKey(line) : `deleted:${entry.projectLineId}`,
     normalizeSearchValue(entry.projectUnit),
   ])
 }
@@ -12806,7 +12947,7 @@ function getReceiptGroupKey(
   // Share the project database identity across ciphers, but keep replacements
   // and historical materials without a full identity separate.
   return JSON.stringify([
-    line ? getMaterialIdentityKey(line) : `deleted:${entry.projectLineId}`,
+    line ? getMaterialGroupKey(line) : `deleted:${entry.projectLineId}`,
     normalizeSearchValue(entry.actualName),
     normalizeSearchValue(entry.projectUnit),
   ])
@@ -12875,6 +13016,7 @@ function receiptWorkItemMatchesSearch(
       line?.materialId,
       line?.material,
       line?.normativeDocument,
+      line?.orderCode,
       line?.unitWeight === null || line?.unitWeight === undefined
         ? ''
         : formatQuantity(line.unitWeight),
@@ -12997,6 +13139,7 @@ function operationOverviewRowMatchesSearch(
       row.normativeDocument,
       row.material,
       row.unit,
+      row.orderCode,
       row.deleted ? 'удален удален из проектной базы архив' : '',
       row.unitWeight === null ? '' : formatQuantity(row.unitWeight),
       ...row.ciphers.map((cipherRow) => cipherRow.cipher),
@@ -13100,6 +13243,7 @@ function requestLineMatchesSearch(
     [
       line.materialId ?? '',
       line.projectMaterialName ?? '',
+      line.orderCode,
       line.normativeDocument ?? '',
       line.material,
       line.unit,
@@ -13441,7 +13585,8 @@ function MaterialModal({
                           </div>
                           <div className="mt-0.5 text-[13px] leading-5 text-slate-500">
                             {row.materialType || 'Тип не указан'}
-                            {row.orderCode && ` · Код заказа: ${row.orderCode}`}
+                            {row.orderCode &&
+                              ` · Номер партии: ${row.orderCode}`}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center">
@@ -13569,9 +13714,9 @@ function MaterialModal({
                           }
                         />
                       </Field>
-                      <Field label="Код заказа">
+                      <Field label="Номер партии">
                         <Input
-                          aria-label="Код заказа"
+                          aria-label="Номер партии"
                           value={form.orderCode}
                           onChange={(event) =>
                             onChange({ ...form, orderCode: event.target.value })
@@ -14023,7 +14168,7 @@ function ImportDraftRowCard({
             <span>Позиция №{entry.row.rowNumber}</span>
             <span>Шифр: {entry.row.cipher || 'не указан'}</span>
             {entry.row.orderCode && (
-              <span>Код заказа: {entry.row.orderCode}</span>
+              <span>Номер партии: {entry.row.orderCode}</span>
             )}
             <span>Количество: {formatQuantity(entry.row.quantity)}</span>
             <span>Единица измерения: {entry.row.unit || 'не указана'}</span>

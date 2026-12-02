@@ -96,6 +96,7 @@ export function CustomerReturnModal({
         return {
           id: row.receiptId,
           name: row.name,
+          orderCode: materialById.get(row.projectLineId)?.orderCode ?? '',
           requestNumber: row.requestNumber ?? '',
           cipher: row.cipher,
           unit: row.unit,

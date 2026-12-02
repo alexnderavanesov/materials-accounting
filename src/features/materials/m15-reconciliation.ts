@@ -76,6 +76,7 @@ const text = (row: Record<string, unknown> | undefined, field: string) =>
 const number = (row: Record<string, unknown> | undefined, field: string) =>
   typeof row?.[field] === 'number' ? row[field] : 0
 export type M15Receipt = {
+  orderCode?: string
   id: string
   projectLineId: string
   m15DocumentId: string
@@ -99,6 +100,9 @@ export type M15Receipt = {
   returned: number
 }
 export function m15ReceiptIndex(workspace: M15Workspace) {
+  const projectBatches = new Map(
+    workspace.lines?.map((line) => [line.id, text(line, 'orderCode')]),
+  )
   const requests = new Map(
     workspace.materialRequests.map((row) => [text(row, 'id'), row]),
   )
@@ -147,6 +151,7 @@ export function m15ReceiptIndex(workspace: M15Workspace) {
         receiptId,
         {
           id: receiptId,
+          orderCode: projectBatches.get(row.projectLineId),
           projectLineId: text(row, 'projectLineId'),
           m15DocumentId: text(row, 'm15DocumentId'),
           requestId,

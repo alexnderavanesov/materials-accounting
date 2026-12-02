@@ -385,6 +385,7 @@ export function SiteReturnsWorkspace({
           .every((token) =>
             [
               row.name,
+              row.line?.orderCode,
               row.cipher,
               row.materialType,
               row.issue.document,
@@ -444,6 +445,11 @@ export function SiteReturnsWorkspace({
               title: 'Дата возврата',
               value: ({ item }) => item.date,
               render: ({ item }) => dateLabel(item.date),
+            },
+            {
+              id: 'orderCode',
+              title: 'Номер партии',
+              value: (row) => row.line?.orderCode,
             },
             {
               id: 'name',
@@ -514,6 +520,11 @@ export function SiteReturnsWorkspace({
               title: 'Дата выдачи',
               value: ({ issue }) => issue.date,
               render: ({ issue }) => dateLabel(issue.date),
+            },
+            {
+              id: 'orderCode',
+              title: 'Номер партии',
+              value: (row) => row.line?.orderCode,
             },
             {
               id: 'name',

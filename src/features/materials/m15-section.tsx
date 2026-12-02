@@ -238,7 +238,10 @@ function M15Register({
           [
             receiptDocumentLabel(row.document),
             row.cipher,
-            ...row.lines.map((line) => line.name),
+            ...row.lines.flatMap((line) => [
+              line.name,
+              projectById.get(line.projectLineId ?? '')?.orderCode,
+            ]),
           ].join(' '),
         ).includes(normalized),
     )
@@ -247,7 +250,7 @@ function M15Register({
       (!cipher || row.cipher === cipher) &&
       (!materialType || row.materialType === materialType) &&
       normalizeOperationSearch(
-        `${row.name} ${row.cipher} ${row.documents.map((item) => receiptDocumentLabel(item.document)).join(' ')}`,
+        `${projectById.get(row.projectLineId)?.orderCode ?? ''} ${row.name} ${row.cipher} ${row.documents.map((item) => receiptDocumentLabel(item.document)).join(' ')}`,
       ).includes(normalized),
   )
   const waitingRows = materialRows.filter(
@@ -373,6 +376,12 @@ function M15Register({
               title: 'Материал',
               value: (row) => row.name,
               width: 300,
+            },
+            {
+              id: 'orderCode',
+              title: 'Номер партии',
+              value: (row) =>
+                String(projectById.get(row.projectLineId)?.orderCode ?? ''),
             },
             { id: 'cipher', title: 'Шифр', value: (row) => row.cipher },
             {
@@ -655,6 +664,7 @@ function M15Register({
           document={preview.document}
           chooseFile={preview.chooseFile}
           composition={records.get(preview.document.id)}
+          batchForLine={(id) => String(projectById.get(id)?.orderCode ?? '')}
           onClose={() => setPreview(undefined)}
           onEdit={() => {
             open(preview.document.id)

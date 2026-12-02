@@ -405,6 +405,7 @@ export function createPostgresWorkspaceStore(sql: postgres.Sql) {
         if (generation?.value !== patch.accountingGeneration)
           return {
             status: 'rejected',
+            reason: 'generation-changed',
             message:
               'Учёт начат заново. Обновите страницу; старые правки нельзя сохранить в новую базу.',
           }

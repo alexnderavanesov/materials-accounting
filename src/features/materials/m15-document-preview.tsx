@@ -13,12 +13,14 @@ import type { M15Reconciliation } from './m15-reconciliation'
 export function M15DocumentPreview({
   document,
   composition,
+  batchForLine,
   chooseFile,
   onClose,
   onEdit,
 }: {
   document: ReceiptDocument
   composition?: M15Reconciliation
+  batchForLine: (id: string) => string
   chooseFile: boolean
   onClose: () => void
   onEdit: () => void
@@ -172,6 +174,7 @@ export function M15DocumentPreview({
             <thead>
               <tr>
                 <th>Материал</th>
+                <th>Номер партии</th>
                 <th>Количество</th>
                 <th>Единица</th>
               </tr>
@@ -180,6 +183,7 @@ export function M15DocumentPreview({
               {composition?.lines.map((line) => (
                 <tr key={line.id}>
                   <td className="py-2">{line.name}</td>
+                  <td>{batchForLine(line.projectLineId ?? '')}</td>
                   <td>{line.quantity.toLocaleString('ru-RU')}</td>
                   <td>{line.unit}</td>
                 </tr>

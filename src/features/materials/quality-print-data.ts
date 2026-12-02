@@ -9,7 +9,7 @@ import type { SubobjectMaterialMetric } from './types'
 import type { WorkspaceSnapshot } from './workspace-snapshot'
 import type { QualityPrintData, QualityPrintKind } from './quality-print'
 import {
-  findInspectionMaterial,
+  indexInspectionMaterials,
   inspectionSourceRevision,
   acceptedAfterInspection,
   rejectedByAct,
@@ -42,6 +42,7 @@ export function buildQualityPrintData(
   const materialName = (row: (typeof zni.rows)[number]) =>
     inspectionMaterialName(row, kind === 'avk' ? avk : null)
   const lines = workspace.lines as unknown as Array<SubobjectMaterialMetric>
+  const projectLines = indexInspectionMaterials(lines)
   const acceptedAct = kind === 'avk'
   const materials = zni.rows
     .filter((row) => !acceptedAct || acceptedAfterInspection(revision, row) > 0)
@@ -62,7 +63,7 @@ export function buildQualityPrintData(
         altQuantity: (receipt?.altQuantity as number | null) ?? null,
       }
       const conversion = getOperationConversion(
-        findInspectionMaterial(lines, row.projectLineId),
+        projectLines.get(row.projectLineId),
         row.unit,
         previous,
       )
@@ -82,6 +83,7 @@ export function buildQualityPrintData(
         index: index + 1,
         name: materialName(row),
         cipher: row.cipher,
+        orderCode: projectLines.get(row.projectLineId)?.orderCode ?? '',
         factoryNumber: row.factoryNumber,
         heatBatch: row.heatBatch,
         quantity: acceptedAct ? accepted : row.presented,
@@ -115,17 +117,19 @@ export function buildQualityPrintData(
         ? 'rejected'
         : 'remarks'
   const materialDescription = zni.rows
-    .map((row) =>
-      [
+    .map((row) => {
+      const code = projectLines.get(row.projectLineId)?.orderCode
+      return [
         `${materialName(row)} — ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 9 }).format(row.presented)} ${row.unit}`,
         row.requestNumber ? `заявка ${row.requestNumber}` : '',
         row.cipher ? `шифр ${row.cipher}` : '',
+        code ? `номер партии ${code}` : '',
         row.factoryNumber ? `зав. №${row.factoryNumber}` : '',
-        row.heatBatch ? `партия ${row.heatBatch}` : '',
+        row.heatBatch ? `партия плавки ${row.heatBatch}` : '',
       ]
         .filter(Boolean)
-        .join(', '),
-    )
+        .join(', ')
+    })
     .join(';\n')
   const documentDate = kind === 'zni' ? zni.date : avk!.date
   const appNumbers = [
@@ -172,7 +176,15 @@ export function buildQualityPrintData(
     inspectionTime: zni.inspectionTime,
     description: `Входной контроль материалов по ${receiptDocumentLabel(entry.basis)}.
 ${materialDescription}`,
-    materials: [...new Set(materials.map((row) => row.name))].join('; '),
+    materials: [
+      ...new Set(
+        materials.map((row) =>
+          row.orderCode
+            ? `${row.name} (номер партии ${row.orderCode})`
+            : row.name,
+        ),
+      ),
+    ].join('; '),
     ciphers: [
       ...new Set(zni.rows.map((row) => row.cipher).filter(Boolean)),
     ].join('; '),
@@ -245,7 +257,7 @@ export const sampleQualityPrintData: QualityPrintData = {
     contractorRole: 'Инженер',
     generalRole: 'Начальник участка',
     customerRole: 'Инженер строительного контроля',
-    materials: 'Клапан запорный Ду 25',
+    materials: 'Клапан запорный Ду 25 (номер партии 0017)',
     buyer: 'ООО «Заказчик»',
     supplier: 'ООО «Поставщик»',
     manufacturer: 'Завод-изготовитель',
@@ -266,7 +278,8 @@ export const sampleQualityPrintData: QualityPrintData = {
     month: 'октября',
     year: 2026,
     project: 'Пример объекта строительства',
-    description: 'Входной контроль материалов: клапан запорный Ду 25 Ру 160.',
+    description:
+      'Входной контроль материалов: клапан запорный Ду 25 Ру 160, номер партии 0017.',
     ciphers: 'ТКМ5',
     revision: 'РЕВИЗИЯ 1',
     location: 'Площадка строительства',
@@ -282,6 +295,7 @@ export const sampleQualityPrintData: QualityPrintData = {
   },
   materials: [
     {
+      orderCode: '0017',
       heatBatch: 'Партия 125',
       accepted: 2,
       altQuantity: 12.5,

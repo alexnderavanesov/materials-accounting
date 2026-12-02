@@ -516,6 +516,7 @@ function InspectionMaterialPicker({
       receipt.actualName,
       requestById.get(receipt.requestId)?.number,
       line?.cipher,
+      line?.orderCode,
       line?.normativeDocument,
       receipt.factoryNumber,
       receipt.heatBatch,
@@ -621,6 +622,8 @@ function InspectionMaterialPicker({
                         </span>
                         <span className="block text-sm text-slate-500">
                           {line?.cipher || 'Без шифра'} ·{' '}
+                          {line?.orderCode &&
+                            `Номер партии ${line.orderCode} · `}
                           {displayDate(receipt.date)} ·{' '}
                           {requestById.get(receipt.requestId)?.number ||
                             'Заявка удалена'}{' '}
@@ -1128,6 +1131,7 @@ export function InspectionWorkspace({
           (materialByReceipt.get(row.receiptId) ?? operationMaterial(line))
             .materialType,
           line?.projectMaterialName,
+          line?.orderCode,
           line?.normativeDocument,
           line?.material,
         ]
@@ -1539,6 +1543,12 @@ export function InspectionWorkspace({
                 id: 'factoryNumber',
                 title: 'Заводской номер',
                 value: ({ row }) => row.factoryNumber,
+              },
+              {
+                id: 'orderCode',
+                title: 'Номер партии',
+                value: ({ row }) =>
+                  tableLineIndex.get(row.projectLineId)?.orderCode,
               },
               {
                 id: 'heatBatch',
@@ -2046,7 +2056,10 @@ export function InspectionWorkspace({
                           {fmt(row.presented)} {row.unit}
                         </p>
                         <p className="text-sm text-slate-500">
-                          Зав. № {row.factoryNumber || '—'} · Партия:{' '}
+                          Номер партии{' '}
+                          {tableLineIndex.get(row.projectLineId)?.orderCode ||
+                            '—'}{' '}
+                          · Зав. № {row.factoryNumber || '—'} · Партия плавки:{' '}
                           {row.heatBatch || '—'}
                         </p>
                         <MaterialNameAddition
@@ -2551,7 +2564,7 @@ function InspectionRows({
         }),
         row.accepted === null ? null : receipt,
       )
-      return { ...displayedRow, alt }
+      return { ...displayedRow, orderCode: line?.orderCode, alt }
     })
   return (
     <div className="mt-3 min-w-0">
@@ -2583,6 +2596,11 @@ function InspectionRows({
             id: 'factoryNumber',
             title: 'Заводской номер',
             value: (row) => row.factoryNumber,
+          },
+          {
+            id: 'orderCode',
+            title: 'Номер партии',
+            value: (row) => row.orderCode,
           },
           {
             id: 'heatBatch',

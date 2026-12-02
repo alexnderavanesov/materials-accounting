@@ -14,7 +14,7 @@ import { WorkflowDialog } from './workflow-dialog'
 import { OperationsGrid } from './operations-grid'
 import { M15MaterialsGrid } from './m15-materials-grid'
 import type { M15MaterialRow } from './m15-materials-grid'
-import { getMaterialIdentityKey } from './project-material-data'
+import { getProjectMaterialKey } from './project-material-data'
 import type { SubobjectMaterialMetric } from './types'
 import { parseProjectQuantity } from './project-grid-state'
 import { jsonEqual } from './workspace-protocol'
@@ -41,7 +41,6 @@ import type {
   M15Line,
 } from './m15-reconciliation'
 import { normalizeOperationSearch } from './operation-list-view'
-import { matchM15ProjectMaterials } from './m15-project-materials'
 import type { M15ProjectMaterial } from './m15-project-materials'
 import { M15CipherWarning } from './m15-cipher-warning'
 
@@ -135,6 +134,7 @@ export function M15ReconciliationEditor({
       result.set(String(line.id), {
         id: String(line.id),
         cipher: String(line.cipher ?? ''),
+        ...(line.orderCode ? { orderCode: String(line.orderCode) } : {}),
         name: String(line.projectMaterialName || line.material || ''),
         unit: String(line.unit ?? ''),
       })
@@ -161,7 +161,9 @@ export function M15ReconciliationEditor({
       { value: '', label: 'Выберите материал шифра' },
       ...projectOptions.map((row) => ({
         value: row.id,
-        label: `${row.name} · ${row.unit}`,
+        label: [row.name, row.orderCode && `Партия ${row.orderCode}`, row.unit]
+          .filter(Boolean)
+          .join(' · '),
       })),
     ],
     [projectOptions],
@@ -175,7 +177,7 @@ export function M15ReconciliationEditor({
     const totals = new Map<string, number>()
     const identities = new Map<string, string>()
     for (const line of workspace.lines ?? []) {
-      const key = getMaterialIdentityKey(line as SubobjectMaterialMetric)
+      const key = getProjectMaterialKey(line as SubobjectMaterialMetric)
       identities.set(String(line.id), key)
       if (typeof line.plannedQuantity === 'number')
         totals.set(
@@ -281,6 +283,7 @@ export function M15ReconciliationEditor({
         invoiceName: line?.name ?? project?.name ?? '',
         unit: line?.unit ?? project?.unit ?? '',
         composition: String(metadata?.material ?? ''),
+        orderCode: project?.orderCode,
         normativeDocument: String(metadata?.normativeDocument ?? ''),
         materialType: String(
           metadata?.materialType || metadata?.category || '',
@@ -333,7 +336,7 @@ export function M15ReconciliationEditor({
         (!filledOnly || (parseProjectQuantity(row.quantity) ?? -1) !== 0) &&
         (!search ||
           normalizeOperationSearch(
-            `${row.name} ${row.invoiceName} ${row.normativeDocument} ${row.composition} ${row.materialType}`,
+            `${row.orderCode ?? ''} ${row.name} ${row.invoiceName} ${row.normativeDocument} ${row.composition} ${row.materialType}`,
           ).includes(search)),
     )
   }, [gridRows, filledOnly, query])
@@ -671,12 +674,7 @@ export function M15ReconciliationEditor({
                   onApply={(value) => {
                     setDraft({
                       ...draft,
-                      lines: matchM15ProjectMaterials(
-                        value.lines,
-                        draft.lines,
-                        candidates,
-                        draft.cipher,
-                      ),
+                      lines: value.lines,
                       allocations: value.allocations,
                     })
                     setQuantityTexts({})
@@ -765,7 +763,7 @@ export function M15ReconciliationEditor({
                         autoFocus
                         className="mt-3"
                         aria-label="Поиск материалов М-15"
-                        placeholder="Наименование, нормативный документ, состав или тип материала"
+                        placeholder="Наименование, номер партии, нормативный документ, состав или тип материала"
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
                         onKeyDown={(event) => {
@@ -823,6 +821,11 @@ export function M15ReconciliationEditor({
                                 <span className="font-medium">
                                   {project?.name ?? line.name}
                                 </span>
+                                {project?.orderCode && (
+                                  <span className="text-sm text-slate-500">
+                                    Номер партии {project.orderCode}
+                                  </span>
+                                )}
                                 {!nameExpanded &&
                                   project &&
                                   line.name !== project.name && (

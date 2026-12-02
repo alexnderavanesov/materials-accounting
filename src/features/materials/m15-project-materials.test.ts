@@ -40,6 +40,24 @@ it('leaves ambiguous names, different units and similar model numbers for manual
   )
   expect(result.every((row) => !row.projectLineId)).toBe(true)
 })
+it('matches a batch among identical materials and leaves an unknown batch unresolved', () => {
+  const materials = [
+    { ...material, orderCode: '001' },
+    { ...material, id: 'second', orderCode: '002' },
+  ]
+  const previous = { ...line, projectLineId: material.id }
+  const result = matchM15ProjectMaterials(
+    [line, line],
+    [previous],
+    materials,
+    'A',
+    [{ orderCode: '002' }, { orderCode: 'missing' }],
+  )
+  expect(result.map((item) => item.projectLineId)).toEqual([
+    'second',
+    undefined,
+  ])
+})
 it('retains an explicit mapping with a custom invoice name when only the quantity changes', () => {
   const previous = {
     ...line,

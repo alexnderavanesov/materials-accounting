@@ -429,7 +429,7 @@ export function validatePrintConfig(
       const header = sheet.getCell(config.repeatRow - 1, col)
       const target = sheet.getCell(config.repeatRow, col)
       if (
-        /^номер\s+партии$/iu.test(header.text.trim()) &&
+        /^(?:номер\s+партии|код\s+заказа)$/iu.test(header.text.trim()) &&
         header.master === header &&
         target.master === target &&
         !target.text &&

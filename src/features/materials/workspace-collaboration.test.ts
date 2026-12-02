@@ -553,6 +553,22 @@ it('discards the entire project batch on server resolution, keeping unrelated pe
   ).toBe(true)
 })
 
+it('keeps edits available for download after a generation rejection and stops retrying them', async () => {
+  const { saver, save, onStatus } = setup()
+  save.mockResolvedValueOnce({
+    status: 'rejected',
+    reason: 'generation-changed',
+    message: 'Учёт начат заново.',
+  })
+  saver.update(edit(initial(), 'a', 30))
+  await saver.flush()
+  saver.update(edit(initial(), 'a', 35))
+  await saver.retry()
+  expect(save).toHaveBeenCalledTimes(1)
+  expect(onStatus.mock.lastCall?.[0]).toBe('outdated')
+  expect(saver.getLatest().lines[0]?.plannedQuantity).toBe(35)
+})
+
 it('rejects a recovered journal from the previous accounting generation before applying or replaying it', async () => {
   const save = vi.fn()
   const saver = createCollaborativeSaver({

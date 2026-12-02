@@ -1,3 +1,4 @@
+import { getProjectLineId } from './project-material-data'
 import { roundMaterialQuantity } from './material-quantity'
 import { formatCalendarDate, normalizeCalendarDate } from './calendar-date'
 import type { M15Reconciliation } from './m15-reconciliation'
@@ -422,6 +423,7 @@ type Receipt = {
   qualityDocument?: string
 }
 type Line = {
+  orderCode?: string | null
   id?: string
   cipher: string
   projectMaterialName?: string | null
@@ -446,22 +448,11 @@ export function findInspectionMaterial<T extends Line>(
     : lines.find((line) => inspectionMaterialId(line) === projectLineId)
 }
 function inspectionMaterialId(line: Line) {
-  return (
-    line.id ??
-    [
-      line.projectMaterialName ?? '',
-      line.materialType ?? line.category,
-      line.materialId ?? '',
-      line.normativeDocument ?? '',
-      line.unit,
-      line.material,
-      line.unitWeight ?? '',
-      line.alternativeUnit ?? '',
-      line.alternativeUnitFactor ?? '',
-    ]
-      .join('|')
-      .toLocaleLowerCase('ru')
-  )
+  return getProjectLineId({
+    ...line,
+    category: line.category ?? '',
+    unit: line.unit ?? '',
+  })
 }
 export function indexInspectionMaterials<T extends Line>(lines: Array<T>) {
   return new Map(lines.map((line) => [inspectionMaterialId(line), line]))

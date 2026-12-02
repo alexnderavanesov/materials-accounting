@@ -13,16 +13,18 @@ import {
   validateM15Import,
 } from './m15-import'
 import type { M15ImportColumns, M15ImportRow, M15Sheet } from './m15-import'
-import type { M15Line, M15Reconciliation } from './m15-reconciliation'
+import { matchM15ProjectMaterials } from './m15-project-materials'
+import type { M15ProjectMaterial } from './m15-project-materials'
+import type { M15Reconciliation } from './m15-reconciliation'
 
 export default function M15ImportPanel({
   value,
-  materials = value.lines,
+  materials,
   onApply,
   onCancel,
 }: {
   value: M15Reconciliation
-  materials?: ReadonlyArray<Pick<M15Line, 'name' | 'unit'>>
+  materials?: readonly M15ProjectMaterial[]
   onApply: (value: M15Reconciliation) => void
   onCancel: () => void
 }) {
@@ -47,10 +49,17 @@ export default function M15ImportPanel({
   const generation = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
   const sheet = sheets[sheetIndex]
+  const projectBatches = useMemo(
+    () => materials && new Map(materials.map((m) => [m.id, m.orderCode ?? ''])),
+    [materials],
+  )
   const problems = useMemo(() => (rows ? validateM15Import(rows) : []), [rows])
   const merged = useMemo(
-    () => (rows && !problems.length ? mergeM15Import(value, rows) : null),
-    [value, rows, problems],
+    () =>
+      rows && !problems.length
+        ? mergeM15Import(value, rows, projectBatches)
+        : null,
+    [value, rows, problems, projectBatches],
   )
   useEffect(
     () => () => {
@@ -58,6 +67,22 @@ export default function M15ImportPanel({
     },
     [],
   )
+  function apply(next: M15Reconciliation, imported: M15ImportRow[]) {
+    onApply(
+      materials && value.cipher
+        ? {
+            ...next,
+            lines: matchM15ProjectMaterials(
+              next.lines,
+              value.lines,
+              materials,
+              value.cipher,
+              imported,
+            ),
+          }
+        : next,
+    )
+  }
   function reset(nextSheets: M15Sheet[], index: number, line: number) {
     setSheets(nextSheets)
     setSheetIndex(index)
@@ -105,7 +130,7 @@ export default function M15ImportPanel({
           )
         if (!validateM15Import(imported).length) {
           // This updates only the editor draft. Persistence remains an explicit save.
-          onApply(mergeM15Import(value, imported).value)
+          apply(mergeM15Import(value, imported, projectBatches).value, imported)
           return
         }
         setTemplateMode(true)
@@ -169,7 +194,7 @@ export default function M15ImportPanel({
           disabled={busy}
           onClick={() => {
             try {
-              downloadM15ImportTemplate(materials)
+              downloadM15ImportTemplate(materials ?? value.lines)
             } catch (cause) {
               setError(
                 cause instanceof Error
@@ -323,6 +348,7 @@ export default function M15ImportPanel({
                 <col />
                 <col className="w-24" />
                 <col className="w-32" />
+                <col className="w-32" />
                 <col className="w-20" />
               </colgroup>
               <thead>
@@ -333,6 +359,7 @@ export default function M15ImportPanel({
                     'Наименование',
                     'Единица',
                     'Количество',
+                    'Номер партии',
                     '',
                   ].map((name, i) => (
                     <th className="p-2" key={i}>
@@ -360,6 +387,7 @@ export default function M15ImportPanel({
                           </td>
                         ),
                       )}
+                      <td className="p-2">{row.orderCode ?? ''}</td>
                       <td>
                         <Button
                           variant="ghost"
@@ -508,7 +536,7 @@ export default function M15ImportPanel({
               !confirm)
           }
           onClick={() => {
-            if (merged) onApply(merged.value)
+            if (merged && rows) apply(merged.value, rows)
           }}
         >
           {templateMode ? 'Показать сверку' : 'Применить количества'}

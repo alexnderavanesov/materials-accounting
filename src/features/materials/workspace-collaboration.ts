@@ -82,7 +82,7 @@ export function createCollaborativeSaver(options: Options) {
   let running: Promise<void> | null = null
   let syncing: Promise<void> | null = null
   let inFlight: WorkspacePatch | null = null
-  let blocked: 'network' | 'conflict' | 'rejected' | null = null
+  let blocked: 'network' | 'conflict' | 'rejected' | 'outdated' | null = null
   const conflicts = new Map<string, EditConflict>()
   let message = ''
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -337,14 +337,17 @@ export function createCollaborativeSaver(options: Options) {
     }
     markDirty(key)
   }
+  function markOutdated() {
+    blocked = 'outdated'
+    status(
+      'outdated',
+      'На сервере новая версия учёта. При переходе к ней несохранённые правки этой вкладки не перенесутся.',
+    )
+  }
   function applyRemote(result: WorkspaceChanges) {
     if (result.accountingGeneration !== options.accountingGeneration) {
-      blocked = 'rejected'
-      status(
-        'error',
-        'Учёт начат заново. Обновите страницу; старые правки не будут восстановлены.',
-      )
-      throw new Error('Учёт начат заново. Обновите страницу.')
+      markOutdated()
+      throw new Error(message)
     }
     const updates: StoredEntity[] = []
     const dirty = dirtyChanges()
@@ -413,7 +416,14 @@ export function createCollaborativeSaver(options: Options) {
     return syncing
   }
   async function drain() {
-    if (syncing) await syncing
+    if (syncing) {
+      try {
+        await syncing
+      } catch (error) {
+        if (blocked === 'outdated') return
+        throw error
+      }
+    }
     while (!blocked) {
       const changes = dirtyChanges()
       if (!inFlight && !changes.length) {
@@ -456,8 +466,12 @@ export function createCollaborativeSaver(options: Options) {
         }
         if (result.status === 'rejected') {
           inFlight = null
-          blocked = 'rejected'
           journal()
+          if (result.reason === 'generation-changed') {
+            markOutdated()
+            return
+          }
+          blocked = 'rejected'
           status('error', result.message)
           return
         }
@@ -501,6 +515,7 @@ export function createCollaborativeSaver(options: Options) {
       updateLocal(workspace)
       const changed = dirtyChanges()
       journal(changed)
+      if (blocked === 'outdated') return
       if (!changed.length && !inFlight) {
         blocked = null
         conflicts.clear()
@@ -588,6 +603,13 @@ export function createCollaborativeSaver(options: Options) {
       }
       options.onWorkspace(latest)
       journal()
+      if (
+        acknowledged?.status === 'rejected' &&
+        acknowledged.reason === 'generation-changed'
+      ) {
+        markOutdated()
+        return
+      }
       if (blocked)
         status(
           blocked === 'conflict' ? 'conflict' : 'error',
@@ -626,6 +648,7 @@ export function createCollaborativeSaver(options: Options) {
         journal()
         await flush()
       } catch (error) {
+        if (blocked === 'outdated') return
         status(
           'error',
           error instanceof Error
@@ -635,7 +658,7 @@ export function createCollaborativeSaver(options: Options) {
       }
     },
     retry() {
-      if (conflicts.size) return Promise.resolve()
+      if (blocked === 'outdated' || conflicts.size) return Promise.resolve()
       blocked = null
       return flush()
     },

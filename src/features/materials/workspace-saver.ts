@@ -3,7 +3,12 @@ import type {
   WorkspaceSnapshot,
 } from './workspace-snapshot'
 
-export type WorkspaceSaveStatus = 'saved' | 'saving' | 'error' | 'conflict'
+export type WorkspaceSaveStatus =
+  | 'saved'
+  | 'saving'
+  | 'error'
+  | 'conflict'
+  | 'outdated'
 
 /** One in-flight save; intermediate changes are coalesced into the latest snapshot. */
 export function createWorkspaceSaver(options: {

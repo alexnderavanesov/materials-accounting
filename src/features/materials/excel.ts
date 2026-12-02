@@ -13,6 +13,7 @@ function workbookCalendarDate(value: string | undefined) {
   return normalized ? new Date(`${normalized}T00:00:00.000Z`) : (value ?? '')
 }
 export type MaterialRequestTemplateLine = {
+  orderCode?: string | null
   materialType?: string
   alternativeUnit?: string | null
   alternativeUnitFactor?: number | null
@@ -26,6 +27,7 @@ export type MaterialRequestTemplateLine = {
   unit: string
 }
 export type MaterialRequestImportRowInput = {
+  orderCode?: string
   altQuantity: number | null
   altUnit: string
   materialId: string
@@ -39,6 +41,7 @@ export type MaterialRequestImportRowInput = {
   unit: string
 }
 export type MaterialReceiptTemplateLine = {
+  orderCode?: string | null
   appNumber?: string
   appDate?: string
   m15Number?: string
@@ -56,6 +59,7 @@ export type MaterialReceiptTemplateLine = {
   unit: string
 }
 export type MaterialReceiptImportRowInput = {
+  orderCode?: string
   appNumber: string
   appDate: string
   m15Number: string
@@ -92,7 +96,7 @@ type WorksheetWithRangeValidations = ExcelJS.Worksheet & {
 const fixedExportHeaders = [
   'Тип материала',
   'Наименование по проекту',
-  'Код заказа',
+  'Номер партии',
   'Нормативный документ',
   'Ед. изм.',
   'Состав',
@@ -111,6 +115,7 @@ const headerMap: Partial<Record<string, keyof ImportRowInput>> = {
   id_материала: 'materialId',
   идентификатор_материала: 'materialId',
   код_материала: 'materialId',
+  номер_партии: 'orderCode',
   код_заказа: 'orderCode',
   id: 'materialId',
   наименование_по_проекту: 'projectMaterialName',
@@ -151,6 +156,8 @@ const headerMap: Partial<Record<string, keyof ImportRowInput>> = {
 const requestHeaderMap: Partial<
   Record<string, keyof Omit<MaterialRequestImportRowInput, 'rowNumber'>>
 > = {
+  номер_партии: 'orderCode',
+  код_заказа: 'orderCode',
   id_позиции: 'projectLineId',
   id_строки: 'projectLineId',
   служебный_id: 'projectLineId',
@@ -175,6 +182,8 @@ const requestHeaderMap: Partial<
 const receiptHeaderMap: Partial<
   Record<string, keyof Omit<MaterialReceiptImportRowInput, 'rowNumber'>>
 > = {
+  номер_партии: 'orderCode',
+  код_заказа: 'orderCode',
   id_позиции: 'projectLineId',
   служебный_id: 'projectLineId',
   id_заявки: 'requestId',
@@ -222,15 +231,16 @@ function projectImportField(header: string) {
 }
 
 // Preserve displayed order codes and keep Excel errors visible during weight validation.
-function prepareProjectImportCells(sheet: XLSX.WorkSheet) {
+function prepareImportCells(sheet: XLSX.WorkSheet, headerRow?: number) {
   if (!sheet['!ref']) return
   const { s, e } = XLSX.utils.decode_range(sheet['!ref'])
+  const first = headerRow ?? s.r
   for (let c = s.c; c <= e.c; c++) {
     const column = XLSX.utils.encode_col(c)
-    const header = XLSX.utils.format_cell(sheet[`${column}${s.r + 1}`])
+    const header = XLSX.utils.format_cell(sheet[`${column}${first + 1}`])
     const field = projectImportField(header)
     if (field !== 'unitWeight' && field !== 'orderCode') continue
-    for (let r = s.r + 1; r <= e.r; r++) {
+    for (let r = first + 1; r <= e.r; r++) {
       const address = `${column}${r + 1}`
       const cell: XLSX.CellObject | undefined = sheet[address]
       if (field === 'orderCode' && cell?.t === 'n') {
@@ -252,7 +262,7 @@ export function parseProjectMaterialsWorkbook(buffer: ArrayBuffer) {
 
   const sheet = workbook.Sheets[sheetName]
   if (!sheet) throw new Error('Лист Excel не найден')
-  prepareProjectImportCells(sheet)
+  prepareImportCells(sheet)
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
     defval: '',
   })
@@ -365,7 +375,7 @@ export async function createMaterialRequestTemplateWorkbook({
     views: [{ state: 'frozen', ySplit: 5 }],
   })
 
-  worksheet.mergeCells('A1:M1')
+  worksheet.mergeCells('A1:N1')
   worksheet.getCell('A1').value = 'Шаблон заявки на получение'
   worksheet.getCell('A1').font = { bold: true, size: 15 }
   worksheet.getCell('A2').value = 'Шифр проекта'
@@ -374,7 +384,7 @@ export async function createMaterialRequestTemplateWorkbook({
   worksheet.getCell('B3').value = materialType || 'Не выбран'
   worksheet.getCell('A4').value =
     'Заполните количество по заявке и примечание. Альтернативные значения рассчитываются по коэффициенту материала. Изменять единицу и коэффициент можно только в проектной базе.'
-  worksheet.mergeCells('A4:M4')
+  worksheet.mergeCells('A4:N4')
 
   const columns = [
     { header: 'ID позиции', key: 'projectLineId', width: 18, locked: true },
@@ -430,6 +440,7 @@ export async function createMaterialRequestTemplateWorkbook({
     },
     { header: 'Примечание', key: 'note', width: 34, locked: false },
     { header: 'Тип материала', key: 'materialType', width: 34, locked: true },
+    { header: 'Номер партии', key: 'orderCode', width: 22, locked: true },
   ]
 
   worksheet.columns = columns.map((column) => ({
@@ -454,6 +465,7 @@ export async function createMaterialRequestTemplateWorkbook({
       altUnit: line.alternativeUnit ?? '',
       material: line.material ?? '',
       materialId: line.materialId ?? '',
+      orderCode: line.orderCode ?? '',
       normativeDocument: line.normativeDocument ?? '',
       note: '',
       plannedQuantity: line.plannedQuantity,
@@ -535,6 +547,7 @@ export function parseMaterialRequestWorkbook(buffer: ArrayBuffer) {
 
   const sheet = workbook.Sheets[sheetName]
   if (!sheet) throw new Error('Лист Excel не найден')
+  prepareImportCells(sheet, 4)
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
     defval: '',
     range: 4,
@@ -595,14 +608,14 @@ export async function createMaterialReceiptTemplateWorkbook({
     views: [{ state: 'frozen', ySplit: 5 }],
   })
 
-  worksheet.mergeCells('A1:W1')
+  worksheet.mergeCells('A1:X1')
   worksheet.getCell('A1').value = 'Шаблон получения по заявке'
   worksheet.getCell('A1').font = { bold: true, size: 15 }
   worksheet.getCell('A2').value = 'Заявка'
   worksheet.getCell('B2').value = requestNumber
   worksheet.getCell('A4').value =
     'Серые колонки заполняются из заявки и не редактируются. Заполните фактическое поступление, документы и сведения о замене. Проверьте дату: по умолчанию указана дата из формы или сегодняшний день. Альтернативные значения рассчитываются автоматически по коэффициенту материала.'
-  worksheet.mergeCells('A4:W4')
+  worksheet.mergeCells('A4:X4')
 
   const columns = [
     { header: 'ID позиции', key: 'projectLineId', width: 18, locked: true },
@@ -698,6 +711,7 @@ export async function createMaterialReceiptTemplateWorkbook({
       locked: false,
     },
     { header: 'Примечание', key: 'note', width: 34, locked: false },
+    { header: 'Номер партии', key: 'orderCode', width: 22, locked: true },
   ]
 
   worksheet.columns = columns.map((column) => ({
@@ -734,6 +748,7 @@ export async function createMaterialReceiptTemplateWorkbook({
       m15Date: workbookCalendarDate(line.m15Date),
       manufacturer: '',
       materialId: line.materialId ?? '',
+      orderCode: line.orderCode ?? '',
       note: '',
       projectLineId: line.projectLineId,
       projectMaterialName: line.projectMaterialName,
@@ -799,7 +814,12 @@ export async function createMaterialReceiptTemplateWorkbook({
     type: 'pattern',
   }
 
+  worksheet.autoFilter = {
+    from: 'A5',
+    to: { row: worksheet.rowCount, column: columns.length },
+  }
   await worksheet.protect('', {
+    autoFilter: true,
     selectLockedCells: true,
     selectUnlockedCells: true,
   })
@@ -817,6 +837,7 @@ export function parseMaterialReceiptWorkbook(buffer: ArrayBuffer) {
 
   const sheet = workbook.Sheets[sheetName]
   if (!sheet) throw new Error('Лист Excel не найден')
+  prepareImportCells(sheet, 4)
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
     defval: '',
     range: 4,
@@ -927,7 +948,7 @@ function buildExportRows(
       ({
         'Тип материала': line.materialType ?? line.category,
         'Наименование по проекту': line.projectMaterialName ?? '',
-        'Код заказа': line.orderCode ?? '',
+        'Номер партии': line.orderCode ?? '',
         'Нормативный документ': line.normativeDocument ?? '',
         'Ед. изм.': line.unit,
         Состав: line.material,
@@ -975,7 +996,7 @@ async function createWorkbook(
     header,
     key: header,
     width: getWorkbookColumnWidth(header),
-    ...(header === 'Код заказа' ? { style: { numFmt: '@' } } : {}),
+    ...(header === 'Номер партии' ? { style: { numFmt: '@' } } : {}),
   }))
   worksheet.getRow(1).font = { bold: true }
   worksheet.getRow(1).height = 24
@@ -1001,6 +1022,10 @@ async function createWorkbook(
     type: 'pattern',
   }
 
+  worksheet.autoFilter = {
+    from: 'A1',
+    to: { row: worksheet.rowCount, column: headers.length },
+  }
   const referenceSheet = workbook.addWorksheet('Справочники')
   referenceSheet.state = 'veryHidden'
   referenceSheet.columns = [

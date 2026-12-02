@@ -20,6 +20,7 @@ type ReceiptGroup = {
     name: string
     quantity: number
     unit: string
+    orderCode?: string
     request: string
     cipher: string
     linked: boolean
@@ -103,6 +104,7 @@ function ReceiptGroupCard({
                   {row.name}
                   <span className="block text-xs text-slate-500">
                     {row.request} · {row.cipher}
+                    {row.orderCode && ` · Номер партии ${row.orderCode}`}
                     {row.linked ? ' · Уже в этой М-15' : ''}
                   </span>
                 </span>
@@ -175,6 +177,7 @@ export function M15ReceiptsPicker({
         name: receipt.actualName || receipt.projectName,
         quantity: receipt.quantity,
         unit: receipt.unit,
+        orderCode: receipt.orderCode,
         request: receipt.requestNumber,
         cipher: receipt.cipher,
         linked: source.m15DocumentId === documentId,
@@ -184,7 +187,7 @@ export function M15ReceiptsPicker({
     return [...grouped.values()].map((group) => ({
       ...group,
       search: normalizeOperationSearch(
-        `${group.label} ${group.rows.map((row) => `${row.name} ${row.request} ${row.cipher}`).join(' ')}`,
+        `${group.label} ${group.rows.map((row) => `${row.name} ${row.orderCode ?? ''} ${row.request} ${row.cipher}`).join(' ')}`,
       ),
     }))
   }, [workspace, documentId])

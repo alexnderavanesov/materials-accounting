@@ -19,7 +19,7 @@ export const printLineFields = {
   quantity: 'Количество',
   altUnit: 'А.ЕИ',
   altQuantity: 'А.Количество',
-  orderCode: 'Номер партии (код заказа)',
+  orderCode: 'Номер партии',
   cipher: 'Шифр проекта / Титул',
   note: 'Примечание',
 } as const

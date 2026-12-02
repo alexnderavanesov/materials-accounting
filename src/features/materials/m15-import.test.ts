@@ -14,7 +14,7 @@ import { m15Fixture } from './m15-reconciliation.fixtures'
 
 it('downloads an importable template with real names/units and blank documentary quantities', () => {
   const materials = [
-    { name: 'Труба 57х4 09г2с', unit: 'м' },
+    { name: 'Труба 57х4 09г2с', unit: 'м', orderCode: '00042' },
     { name: 'Клапан', unit: 'шт' },
   ]
   const workbook = createM15ImportTemplate(materials)
@@ -22,6 +22,11 @@ it('downloads an importable template with real names/units and blank documentary
     XLSX.write(workbook, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer
   const sheet = readM15Workbook(buffer())[0]!
   const columns = guessM15Columns(sheet.rows[0]!)
+  expect(findM15Template([sheet])?.headerRow).toBe(1)
+  expect(m15ImportRows(sheet, 1, columns).map((row) => row.orderCode)).toEqual([
+    '00042',
+    '',
+  ])
   expect(columns).toEqual({ position: 0, name: 1, unit: 2, quantity: 3 })
   expect(m15ImportRows(sheet, 1, columns).map((row) => row.quantity)).toEqual([
     '',

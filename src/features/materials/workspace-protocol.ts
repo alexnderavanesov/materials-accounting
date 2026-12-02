@@ -74,7 +74,7 @@ export type PatchResult =
       groups: Record<string, number>
     }
   | { status: 'conflict'; conflicts: WorkspaceConflict[]; message: string }
-  | { status: 'rejected'; message: string }
+  | { status: 'rejected'; message: string; reason?: 'generation-changed' }
 export type WorkspaceChanges = {
   accountingGeneration?: string
   revision: string

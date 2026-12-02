@@ -181,10 +181,12 @@ describe('request print button', () => {
       templateRevision: 'template-v1',
     })
     expect(screen.getByRole('button', { name: 'Скачать Excel' })).toBeTruthy()
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Скачать PDF' })
-        .disabled,
-    ).toBe(false)
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Скачать PDF' })
+          .disabled,
+      ).toBe(false),
+    )
     expect(document.body.style.overflow).toBe('hidden')
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть PDF' }))
     expect(document.body.style.overflow).toBe('')

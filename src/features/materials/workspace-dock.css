@@ -1,9 +1,15 @@
+.materials-workspace {
+  --dock-width: 60px;
+  --dock-expanded-width: 252px;
+  --dock-transition: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .workspace-with-dock {
-  padding-left: 72px;
+  padding-left: calc(var(--dock-width) + 12px);
 }
 
 .workspace-with-dock:has(.workspace-dock[data-pinned='true']) {
-  padding-left: 264px;
+  padding-left: calc(var(--dock-expanded-width) + 12px);
 }
 
 .workspace-dock {
@@ -13,7 +19,7 @@
   bottom: 8px;
   left: 8px;
   display: flex;
-  width: 60px;
+  width: var(--dock-width);
   min-height: 0;
   flex-direction: column;
   padding: 7px;
@@ -26,12 +32,12 @@
     inset 0 0 0 1px rgb(115 115 115 / 8%);
   backdrop-filter: blur(24px) saturate(1.5);
   transition:
-    width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    width var(--dock-transition),
     box-shadow 220ms ease;
 }
 
 .workspace-dock[data-expanded='true'] {
-  width: 252px;
+  width: var(--dock-expanded-width);
   box-shadow:
     0 18px 50px -12px rgb(23 23 23 / 25%),
     0 3px 10px rgb(23 23 23 / 7%),
@@ -260,11 +266,18 @@
   display: none;
 }
 
-@media (max-width: 767px) {
+@media screen and (max-width: 767px) {
   .workspace-with-dock,
   .workspace-with-dock:has(.workspace-dock[data-pinned='true']) {
     padding-top: 58px;
     padding-left: 0;
+  }
+  .materials-workspace
+    > :is([role='alert'], [role='status'], details):first-child {
+    margin-top: 58px;
+  }
+  .materials-workspace > .workspace-with-dock:not(:first-child) {
+    padding-top: 0;
   }
   .workspace-dock-trigger {
     position: fixed;
@@ -323,6 +336,22 @@
   .workspace-with-dock,
   .workspace-with-dock:has(.workspace-dock[data-pinned='true']) {
     padding: 0;
+  }
+}
+
+@media screen and (min-width: 768px) {
+  .materials-workspace > :is([role='alert'], [role='status'], details) {
+    margin-left: calc(var(--dock-width) + 12px);
+    transition: margin-left var(--dock-transition);
+  }
+  .materials-workspace:has(.workspace-dock[data-expanded='true'])
+    > :is([role='alert'], [role='status'], details) {
+    margin-left: calc(var(--dock-expanded-width) + 12px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .materials-workspace > :is([role='alert'], [role='status'], details) {
+      transition: none;
+    }
   }
 }
 

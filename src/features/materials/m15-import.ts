@@ -16,12 +16,14 @@ export type M15ImportColumns = {
   position: number
 }
 export type M15ImportRow = {
+  orderCode?: string
   sourceRow: number
   position: string
   name: string
   unit: string
   quantity: string
 }
+const batchHeader = 'Номер партии'
 const m15TemplateHeaders = [
   '№ позиции',
   'Наименование',
@@ -45,7 +47,10 @@ export function findM15Template(sheets: M15Sheet[]) {
           (name, column) =>
             normalizeOperationSearch(row[column] ?? '') === name,
         ) &&
-        row.slice(expected.length).every((cell) => !cell.trim())
+        (row.slice(expected.length).every((cell) => !cell.trim()) ||
+          (normalizeOperationSearch(row[expected.length] ?? '') ===
+            normalizeOperationSearch(batchHeader) &&
+            row.slice(expected.length + 1).every((cell) => !cell.trim())))
       ) {
         if (found) return null
         found = {
@@ -59,26 +64,38 @@ export function findM15Template(sheets: M15Sheet[]) {
   return found
 }
 export function createM15ImportTemplate(
-  materials: ReadonlyArray<Pick<M15Line, 'name' | 'unit'>> = [],
+  materials: ReadonlyArray<
+    Pick<M15Line, 'name' | 'unit'> & { orderCode?: string }
+  > = [],
 ) {
   const workbook = XLSX.utils.book_new()
   const sheet = XLSX.utils.aoa_to_sheet([
-    m15TemplateHeaders,
+    [...m15TemplateHeaders, batchHeader],
     ...materials.map((material, index) => [
       index + 1,
       material.name,
       material.unit,
       // The documentary quantity must be entered from the invoice, never from receipts.
       null,
+      material.orderCode ?? '',
     ]),
   ])
-  sheet['!cols'] = [{ wch: 12 }, { wch: 85 }, { wch: 16 }, { wch: 24 }]
+  sheet['!cols'] = [
+    { wch: 12 },
+    { wch: 85 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 22 },
+  ]
   sheet['!rows'] = [{ hpt: 28 }]
+  sheet['!autofilter'] = { ref: sheet['!ref']! }
   XLSX.utils.book_append_sheet(workbook, sheet, 'Состав М-15')
   return workbook
 }
 export function downloadM15ImportTemplate(
-  materials: ReadonlyArray<Pick<M15Line, 'name' | 'unit'>> = [],
+  materials: ReadonlyArray<
+    Pick<M15Line, 'name' | 'unit'> & { orderCode?: string }
+  > = [],
 ) {
   XLSX.writeFile(createM15ImportTemplate(materials), 'Шаблон_М-15.xlsx', {
     compression: true,
@@ -157,10 +174,16 @@ export function m15ImportRows(
     throw new Error(
       'Выберите разные столбцы наименования, единицы и количества.',
     )
+  const batchColumn = sheet.rows[headerRow - 1]!.findIndex((header) =>
+    ['номер партии', 'код заказа'].includes(normalizeOperationSearch(header)),
+  )
   const rows = sheet.rows
     .slice(headerRow)
     .map((row, index) => ({
       sourceRow: headerRow + index + 1,
+      ...(batchColumn < 0
+        ? {}
+        : { orderCode: String(row[batchColumn] ?? '').trim() }),
       position:
         columns.position < 0 ? '' : String(row[columns.position] ?? '').trim(),
       name: String(row[columns.name] ?? '').trim(),
@@ -211,6 +234,7 @@ export function validateM15Import(rows: M15ImportRow[]) {
 export function mergeM15Import(
   current: M15Reconciliation,
   rows: M15ImportRow[],
+  projectBatches?: ReadonlyMap<string, string>,
 ) {
   const errors = validateM15Import(rows)
   if (errors.length) throw new Error(errors.join('\n'))
@@ -254,10 +278,14 @@ export function mergeM15Import(
       replacesQuantities: changes.some((change) => !!change.before),
     }
   }
+  const matchBatch =
+    !!projectBatches && rows.some((row) => row.orderCode !== undefined)
   const signature = (
     line: Pick<M15Line, 'name' | 'unit' | 'quantity' | 'position'>,
+    orderCode?: string,
   ) =>
     JSON.stringify([
+      matchBatch ? (orderCode ?? '') : '',
       line.position.trim(),
       line.name.trim(),
       m15Unit(line.unit),
@@ -265,7 +293,7 @@ export function mergeM15Import(
     ])
   const exact = new Map<string, { items: M15Line[]; offset: number }>()
   for (const line of current.lines) {
-    const key = signature(line)
+    const key = signature(line, projectBatches?.get(line.projectLineId ?? ''))
     const queue = exact.get(key) ?? { items: [], offset: 0 }
     queue.items.push(line)
     exact.set(key, queue)
@@ -279,8 +307,8 @@ export function mergeM15Import(
     quantity: parseM15Amount(row.quantity)!,
   }))
   // Reserve all exact matches before considering changed positions.
-  const lines = incoming.map((line) => {
-    const queue = exact.get(signature(line))
+  const lines = incoming.map((line, index) => {
+    const queue = exact.get(signature(line, rows[index]?.orderCode))
     const match = queue?.items[queue.offset++]
     if (match) {
       used.add(match.id)

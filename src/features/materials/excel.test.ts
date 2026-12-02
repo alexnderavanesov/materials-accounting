@@ -8,6 +8,7 @@ import {
   createProjectMaterialsExportWorkbook,
   createProjectMaterialsTemplateWorkbook,
   parseMaterialReceiptWorkbook,
+  parseMaterialRequestWorkbook,
   parseProjectMaterialsWorkbook,
 } from './excel'
 import { validateImportDraft } from './domain'
@@ -29,6 +30,21 @@ function workbookFromRows(rows: Array<Record<string, string | number>>) {
 }
 
 describe('materials Excel import', () => {
+  it('reads the old order code header as a batch number', () => {
+    const rows = parseProjectMaterialsWorkbook(
+      workbookFromRows([
+        {
+          'Наименование по проекту': 'Труба',
+          'Код заказа': '0017',
+          'Ед. изм.': 'м',
+          ТК1: 5,
+        },
+      ]),
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ orderCode: '0017', cipher: 'ТК1' })
+  })
+
   it('distinguishes a formula error in the unit weight column from a blank weight', () => {
     const workbook = XLSX.utils.book_new()
     const sheet = XLSX.utils.aoa_to_sheet([
@@ -66,7 +82,7 @@ describe('materials Excel import', () => {
     const values = {
       'Тип материала': 'Трубы',
       'Наименование по проекту': 'Труба 23х7',
-      'Код заказа': '0017',
+      'Номер партии': '0017',
       'Ед. изм.': 'м',
       Шифр: 'ТКМ-5',
       Количество: 2.5,
@@ -79,7 +95,7 @@ describe('materials Excel import', () => {
       parseProjectMaterialsWorkbook(await workbook.xlsx.writeBuffer()),
     )
     expect(draft.summary.errorRows).toBe(0)
-    expect(sheet.getColumn(headers.indexOf('Код заказа')).numFmt).toBe('@')
+    expect(sheet.getColumn(headers.indexOf('Номер партии')).numFmt).toBe('@')
     expect(draft.rows).toHaveLength(1)
     expect(draft.rows[0]).toMatchObject({
       cipher: 'ТКМ-5',
@@ -110,7 +126,7 @@ describe('materials Excel import', () => {
       expect(headers).toContain(header)
       sheet.getRow(2).getCell(headers.indexOf(header)).value = value
     }
-    const code = sheet.getRow(2).getCell(headers.indexOf('Код заказа'))
+    const code = sheet.getRow(2).getCell(headers.indexOf('Номер партии'))
     code.value = 42
     code.numFmt = '00000'
     const draft = validateImportDraft(
@@ -229,6 +245,7 @@ describe('materials Excel import', () => {
       lines: [
         {
           lineId: 'pipe',
+          orderCode: '00017-A',
           materialType: 'Трубы',
           projectMaterialName: 'Труба',
           unit: 'м',
@@ -249,9 +266,14 @@ describe('materials Excel import', () => {
     await book.xlsx.load(buffer)
     const sheet = book.getWorksheet('Заявка')!
     expect(sheet).toMatchObject({
-      autoFilter: 'A5:M7',
+      autoFilter: 'A5:N7',
       sheetProtection: { sheet: true, autoFilter: true },
     })
+    expect(sheet.getCell('N5').value).toBe('Номер партии')
+    expect(isCellLocked(sheet.getCell('N6'))).toBe(true)
+    expect(
+      parseMaterialRequestWorkbook(buffer).map((row) => row.orderCode),
+    ).toEqual(['00017-A', ''])
     expect([sheet.getCell('M6').value, sheet.getCell('M7').value]).toEqual([
       'Трубы',
       'Детали',
@@ -271,11 +293,19 @@ describe('materials Excel import', () => {
     }
     const buffer = await createMaterialReceiptTemplateWorkbook({
       requestNumber: 'TEST',
-      lines: [{ ...line, altUnit: 'кг', altUnitFactor: 2.5 }, line],
+      lines: [
+        { ...line, orderCode: '00042', altUnit: 'кг', altUnitFactor: 2.5 },
+        line,
+      ],
     })
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(buffer)
     const sheet = workbook.getWorksheet('Получение')!
+    expect(sheet.getCell('X5').value).toBe('Номер партии')
+    expect(parseMaterialReceiptWorkbook(buffer)[0]).toMatchObject({
+      orderCode: '00042',
+      heatBatch: '',
+    })
     expect(sheet.getCell('K6').value).toMatchObject({
       formula: 'IF(J6="","",J6*2.5)',
     })

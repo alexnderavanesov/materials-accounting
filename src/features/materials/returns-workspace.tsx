@@ -161,6 +161,7 @@ export function ReturnsWorkspace({
           line,
           line ? { ...request, cipher: line.cipher } : request,
         ),
+        orderCode: line?.orderCode ?? '',
         normativeDocument: line?.normativeDocument ?? '',
         alloy: line?.material ?? '',
         documents: receipt
@@ -297,6 +298,7 @@ export function ReturnsWorkspace({
     (row) =>
       matches([
         row.name,
+        row.orderCode,
         row.request,
         row.cipher,
         row.documents,
@@ -312,6 +314,7 @@ export function ReturnsWorkspace({
         row.receipt.projectLineId === projectReturnTarget.projectLineId) &&
       matches([
         row.name,
+        row.orderCode,
         row.request,
         row.cipher,
         row.documents,
@@ -327,6 +330,7 @@ export function ReturnsWorkspace({
     (row) =>
       matches([
         row.name,
+        row.orderCode,
         row.request,
         row.cipher,
         row.documents,
@@ -400,6 +404,11 @@ export function ReturnsWorkspace({
             rows={visiblePending}
             rowId={(row) => row.id}
             columns={[
+              {
+                id: 'orderCode',
+                title: 'Номер партии',
+                value: (row) => row.orderCode,
+              },
               {
                 id: 'name',
                 title: 'Материал',
@@ -489,6 +498,11 @@ export function ReturnsWorkspace({
               rows={visibleStock}
               rowId={(row) => row.key}
               columns={[
+                {
+                  id: 'orderCode',
+                  title: 'Номер партии',
+                  value: (row) => row.orderCode,
+                },
                 {
                   id: 'name',
                   title: 'Материал',
@@ -615,6 +629,11 @@ export function ReturnsWorkspace({
                 date: true,
                 title: 'Дата возврата',
                 value: (row) => row.item.date,
+              },
+              {
+                id: 'orderCode',
+                title: 'Номер партии',
+                value: (row) => row.orderCode,
               },
               {
                 id: 'name',

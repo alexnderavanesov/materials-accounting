@@ -35,6 +35,7 @@ export type M15MaterialRow = {
   invoiceName: string
   unit: string
   composition: string
+  orderCode?: string
   normativeDocument: string
   materialType: string
   quantity: string
@@ -297,6 +298,7 @@ export function M15MaterialsGrid({
       },
       { field: 'unit', headerName: 'Ед.', initialWidth: 75, minWidth: 65 },
       { field: 'composition', headerName: 'Состав', initialWidth: 160 },
+      { field: 'orderCode', headerName: 'Номер партии', initialWidth: 150 },
       {
         field: 'normativeDocument',
         headerName: 'Нормативный документ',

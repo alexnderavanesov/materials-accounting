@@ -15,7 +15,12 @@ export function AppSelect({
   onToggle,
 }: {
   label: string
-  options: Array<{ label: string; value: string; disabled?: boolean }>
+  options: Array<{
+    label: string
+    value: string
+    disabled?: boolean
+    searchText?: string
+  }>
   value: string
   onChange: (value: string) => void
   disabled?: boolean
@@ -38,7 +43,7 @@ export function AppSelect({
     maxHeight: 320,
   })
   const matchingOptions = options.filter((option) =>
-    option.label
+    (option.searchText ? `${option.label} ${option.searchText}` : option.label)
       .toLocaleLowerCase('ru')
       .includes(query.trim().toLocaleLowerCase('ru')),
   )

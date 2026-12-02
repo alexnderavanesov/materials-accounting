@@ -386,6 +386,7 @@ function TransferDialog({
       <div className="grid gap-3">
         <p>
           {from.cipher} · {from.projectMaterialName}
+          {from.orderCode && ` · Номер партии ${from.orderCode}`}
         </p>
         <p className="text-sm text-slate-600">
           Только свободный принятый остаток по подписанному АВК. Исходная партия
@@ -439,8 +440,10 @@ function TransferDialog({
             <option value="">Выберите шифр</option>
             {targets.map((row) => (
               <option key={row.line.id} value={row.line.id}>
-                {row.line.cipher} · требуется {fmt(row.need, row.line.unit)}{' '}
-                {row.line.unit}
+                {row.line.cipher}
+                {row.line.orderCode &&
+                  ` · Номер партии ${row.line.orderCode}`}{' '}
+                · требуется {fmt(row.need, row.line.unit)} {row.line.unit}
               </option>
             ))}
           </SelectField>
@@ -592,13 +595,13 @@ function HistoryEntry({ change }: { change: ProjectChange }) {
                       {item.before?.projectMaterialName ?? '—'}{' '}
                       {item.before?.material} {item.before?.normativeDocument}
                       {item.before?.orderCode &&
-                        ` · Код заказа: ${item.before.orderCode}`}
+                        ` · Номер партии: ${item.before.orderCode}`}
                     </td>
                     <td>
                       {item.after.projectMaterialName} {item.after.material}{' '}
                       {item.after.normativeDocument}
                       {item.after.orderCode &&
-                        ` · Код заказа: ${item.after.orderCode}`}
+                        ` · Номер партии: ${item.after.orderCode}`}
                       {item.replacesLineId ? ' · замена' : ''}
                     </td>
                     <td>

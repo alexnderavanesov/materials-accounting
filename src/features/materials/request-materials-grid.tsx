@@ -19,6 +19,7 @@ export type RequestMaterialRow = {
   name: string
   cipher: string
   materialType: string
+  orderCode?: string
   normativeDocument: string
   composition: string
   unit: string
@@ -239,6 +240,7 @@ export function RequestMaterialsGrid({
         cellClass: 'request-material-number',
         valueFormatter: ({ value, data }) => format(value, data?.unit),
       },
+      { field: 'orderCode', headerName: 'Номер партии', initialWidth: 150 },
       {
         field: 'normativeDocument',
         headerName: 'Нормативный документ',

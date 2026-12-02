@@ -1,7 +1,7 @@
 import { formatCalendarDate } from './calendar-date'
 import type { WorkspaceSearch } from './workspace-navigation'
 import type { SiteReturn } from './material-issues'
-import { getMaterialIdentityKey } from './project-material-data'
+import { getMaterialGroupKey, getProjectLineId } from './project-material-data'
 import { documentNumberLabel } from './document-number'
 import {
   documentsForReceipt,
@@ -78,6 +78,7 @@ export type DocumentFileManifest = {
 export type DocumentMaterial = {
   id: string
   name: string
+  orderCode?: string
   receivedNames: { name: string; replacement: boolean }[]
   type: string
   cipher: string
@@ -118,14 +119,15 @@ export function buildDocumentRegistry(
   const ciphers = new Map<string, Set<string>>()
   for (const raw of workspace.lines) {
     const line = raw as unknown as SubobjectMaterialMetric
-    const identity = getMaterialIdentityKey(line)
-    const lineId = line.id ?? identity
+    const identity = getMaterialGroupKey(line)
+    const lineId = getProjectLineId(line)
     let material = materials.get(identity)
     if (!material) {
       material = {
         id: identity,
         name: line.projectMaterialName || line.material || 'Материал',
         receivedNames: [],
+        orderCode: line.orderCode ?? '',
         type: line.materialType || line.category || '',
         cipher: '',
         standard: line.normativeDocument || '',

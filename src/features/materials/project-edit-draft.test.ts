@@ -135,7 +135,7 @@ describe('project grid and Excel edit batches', () => {
     const next = { baseline: saved, lines: saved.lines }
     for (const mode of ['changes', 'full'] as const) {
       expect(() => importProjectDraft(next, [excel(draft)], mode)).toThrow(
-        'несколько заказов',
+        'несколько партий',
       )
       const updated = importProjectDraft(
         next,

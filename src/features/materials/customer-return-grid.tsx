@@ -10,6 +10,7 @@ import './customer-return-grid.css'
 export type CustomerReturnGridRow = {
   id: string
   name: string
+  orderCode?: string
   requestNumber: string
   cipher: string
   unit: string
@@ -163,6 +164,7 @@ export function CustomerReturnGrid({
           <span className="customer-return-text">{value || '—'}</span>
         ),
       },
+      { field: 'orderCode', headerName: 'Номер партии', initialWidth: 150 },
       { field: 'cipher', headerName: 'Шифр', initialWidth: 220 },
     ],
     [hasAlternative, readOnly],

@@ -48,6 +48,7 @@ describe('quality templates and PDF endpoint', () => {
     'fills %s for selected materials from an APP and preserves the workspace',
     async (kind) => {
       const workspace = materialInspectionFixture(2.5)
+      Object.assign(workspace.lines[0]!, { orderCode: '00017-A' })
       const entry = workspace.qualityWorkflow.cases[0]!
       Object.assign(currentInspection(entry).zni.rows[0]!, {
         accepted: 2.5,
@@ -80,6 +81,10 @@ describe('quality templates and PDF endpoint', () => {
         )
       }
       const sheet = (await readPrintWorkbook(filled)).worksheets[0]!
+      expect(data.materials[0]?.orderCode).toBe('00017-A')
+      expect(sheet.getCell(kind === 'zni' ? 'C11' : 'C23').text).toContain(
+        '00017-A',
+      )
       if (kind === 'zni') {
         expect(sheet.getCell('C11').text).toContain(
           'Входной контроль материалов по АПП',

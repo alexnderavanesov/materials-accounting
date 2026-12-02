@@ -143,7 +143,7 @@ export function calculateAutomaticM15(
         row.unit,
         ...row.receipts.map(
           (receipt) =>
-            `${receipt.projectName} ${receipt.requestNumber} ${receipt.cipher}`,
+            `${receipt.projectName} ${receipt.orderCode ?? ''} ${receipt.requestNumber} ${receipt.cipher}`,
         ),
       ].join(' '),
     )

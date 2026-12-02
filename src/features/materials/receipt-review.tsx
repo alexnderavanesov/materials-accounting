@@ -10,6 +10,7 @@ export function ReceiptReview({
   receipts: Array<{
     id: string
     actualName: string
+    orderCode?: string | null
     date: string
     quantity: number
     projectUnit: string
@@ -28,6 +29,7 @@ export function ReceiptReview({
             className="grid gap-2 border-b border-slate-200 py-4"
           >
             <h3 className="font-medium">{receipt.actualName}</h3>
+            {receipt.orderCode && <p>Номер партии {receipt.orderCode}</p>}
             <p className="text-sm text-slate-500">
               Получение {formatCalendarDate(receipt.date)} ·{' '}
               {app ? receiptDocumentLabel(app) : 'Укажите АПП'}

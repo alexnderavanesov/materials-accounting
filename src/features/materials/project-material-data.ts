@@ -25,7 +25,7 @@ type MaterialImportField = keyof ReturnType<typeof materialImportValues>
 const materialImportLabels: Record<MaterialImportField, string> = {
   category: 'Категория',
   materialId: 'Код материала',
-  orderCode: 'Код заказа',
+  orderCode: 'Номер партии',
   projectMaterialName: 'Наименование по проекту',
   changeNumber: 'Номер изменения',
   materialType: 'Тип материала',
@@ -209,12 +209,14 @@ type MaterialIdentity = Pick<
 >
 
 export function getProjectLineId(line: MaterialIdentity) {
-  return (
-    line.id ??
-    (line.orderCode
-      ? getProjectMaterialKey(line)
-      : getMaterialIdentityKey(line))
-  )
+  return line.id ?? getMaterialGroupKey(line)
+}
+
+// Preserve existing group references for positions recorded before batch numbers.
+export function getMaterialGroupKey(line: MaterialIdentity) {
+  return line.orderCode
+    ? getProjectMaterialKey(line)
+    : getMaterialIdentityKey(line)
 }
 
 export function getProjectMaterialKey(line: MaterialIdentity) {
@@ -249,7 +251,7 @@ export function resolveImportOrderCodes(
       ...row,
       errors: [
         ...row.errors,
-        'У материала в этом шифре несколько заказов. Добавьте в Excel столбец «Код заказа» и укажите нужный код.',
+        'У материала в этом шифре несколько партий. Добавьте в Excel столбец «Номер партии» и укажите нужный номер партии.',
       ],
     }
   })

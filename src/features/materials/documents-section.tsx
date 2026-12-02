@@ -406,6 +406,7 @@ export function DocumentsSection({
         headerName: 'Шифр',
         initialWidth: 220,
       },
+      { field: 'orderCode', headerName: 'Номер партии', initialWidth: 150 },
       {
         field: 'standard',
         headerName: 'Нормативный документ',

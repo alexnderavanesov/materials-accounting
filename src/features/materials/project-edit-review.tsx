@@ -535,8 +535,10 @@ export function ProjectEditReview({
                                     <option value="">Новая потребность</option>
                                     {candidates.map((line) => (
                                       <option key={line.id} value={line.id}>
-                                        {line.projectMaterialName} ·{' '}
-                                        {line.material} ·{' '}
+                                        {line.projectMaterialName}
+                                        {line.orderCode &&
+                                          ` · Номер партии ${line.orderCode}`}{' '}
+                                        · {line.material} ·{' '}
                                         {fmt(line.plannedQuantity, line.unit)}{' '}
                                         {line.unit}
                                       </option>
