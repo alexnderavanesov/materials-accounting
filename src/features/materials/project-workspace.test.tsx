@@ -2341,12 +2341,25 @@ describe('material import change preview', () => {
   })
 })
 
-it('explains an empty material import and accepts a corrected file with cipher quantities', async () => {
+it('imports a corrected Excel file with cipher quantities from the add material dialog', async () => {
   mount()
   fireEvent.click(screen.getByRole('button', { name: 'Проектная база' }))
-  fireEvent.click(screen.getAllByRole('button', { name: /^Excel/ })[0]!)
-  fireEvent.click(screen.getByRole('button', { name: 'Импорт проектной базы' }))
-  const dialog = screen.getByRole('dialog')
+  fireEvent.click(screen.getByRole('button', { name: 'Материал' }))
+  const chooser = within(
+    screen.getByRole('dialog', { name: 'Добавить материал' }),
+  )
+  expect(
+    chooser
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter(Boolean),
+  ).toEqual(['Создать вручную', 'Добавить через Excel'])
+  expect(chooser.queryByRole('textbox')).toBeNull()
+  fireEvent.click(chooser.getByRole('button', { name: 'Добавить через Excel' }))
+  const dialog = screen.getByRole('dialog', { name: 'Импорт проектной базы' })
+  expect(
+    within(dialog).getByRole('combobox', { name: 'Состав Excel' }).textContent,
+  ).toContain('Только изменения')
   const apply = within(dialog).getByRole<HTMLButtonElement>('button', {
     name: 'Перейти к изменениям',
   })
@@ -6190,10 +6203,11 @@ describe('workspace user workflows', () => {
       const view = mount(workspace)
       fireEvent.click(screen.getByRole('button', { name: 'Проектная база' }))
       fireEvent.click(screen.getByRole('button', { name: 'Материал' }))
-      let dialog = screen.getByRole('dialog')
+      const chooser = screen.getByRole('dialog', { name: 'Добавить материал' })
       fireEvent.click(
-        within(dialog).getByRole('button', { name: 'Создать вручную' }),
+        within(chooser).getByRole('button', { name: 'Создать вручную' }),
       )
+      let dialog = screen.getByRole('dialog', { name: 'Создать вручную' })
       selectAppOption(
         within(dialog).getByRole('combobox', { name: 'Тип материала' }),
         'Оборудование',

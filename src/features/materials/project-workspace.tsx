@@ -736,18 +736,14 @@ function ProjectWorkspaceContent({
     'all',
     isViewString,
   )
-  const [selectedCombinationKey, setSelectedCombinationKey] = useState<
-    string | null
-  >(null)
-  const [importedCombinationKeys, setImportedCombinationKeys] = useState<
-    Array<string>
-  >([])
   const [materialHighlight, setMaterialHighlight] =
     useState<MaterialHighlight | null>(null)
   const [tableFilterResetVersion, setTableFilterResetVersion] = useState(0)
   const [newLine, setNewLine] = useState(emptyNewLine)
   const [editingLineId, setEditingLineId] = useState<string | null>(null)
-  const [materialModalOpen, setMaterialModalOpen] = useState(false)
+  const [materialDialog, setMaterialDialog] = useState<
+    'choose' | 'form' | null
+  >(null)
   const [materialSaveError, setMaterialSaveError] = useState('')
   const [materialImportOpen, setMaterialImportOpen] = useState(false)
   const [materialImportDraft, setMaterialImportDraft] =
@@ -757,7 +753,7 @@ function ProjectWorkspaceContent({
   const [pendingDeleteMaterial, setPendingDeleteMaterial] =
     useState<PendingDeleteMaterial | null>(null)
   useEffect(() => {
-    setMaterialModalOpen(false)
+    setMaterialDialog(null)
     setMaterialImportOpen(false)
     setPendingDeleteMaterial(null)
     setExcelMenuOpen(false)
@@ -1421,10 +1417,6 @@ function ProjectWorkspaceContent({
   ])
 
   const selectedLine = lines.find((line) => line.id === selectedLineId)
-  const importedKeySet = useMemo(
-    () => new Set(importedCombinationKeys),
-    [importedCombinationKeys],
-  )
   const managedScopes = useMemo(
     () =>
       new Set(
@@ -1443,24 +1435,9 @@ function ProjectWorkspaceContent({
           managedScopes.has(JSON.stringify([line.project, line.cipher]))
         )
           return false
-        const matchesCipher =
-          cipherFilter === 'all' || line.cipher === cipherFilter
-        const matchesCombination =
-          selectedCombinationKey !== null
-            ? getProjectMaterialKey(line) === selectedCombinationKey
-            : importedKeySet.size === 0 ||
-              importedKeySet.has(getProjectMaterialKey(line))
-
-        return matchesCipher && matchesCombination
+        return cipherFilter === 'all' || line.cipher === cipherFilter
       }),
-    [
-      cipherFilter,
-      importedKeySet,
-      projectEditor.lines,
-      draftCells,
-      selectedCombinationKey,
-      managedScopes,
-    ],
+    [cipherFilter, projectEditor.lines, draftCells, managedScopes],
   )
   // Zero allocations retain stable IDs for document history, but must not
   // resurrect ciphers that the user removed from the reference list.
@@ -1495,9 +1472,6 @@ function ProjectWorkspaceContent({
     () => buildMaterialMatrix(projectEditor.lines),
     [projectEditor.lines],
   )
-  const selectedCombination = selectedCombinationKey
-    ? materialCombinations.find((row) => row.key === selectedCombinationKey)
-    : undefined
 
   function openAddMaterialModal() {
     setMaterialSaveError('')
@@ -1508,7 +1482,15 @@ function ProjectWorkspaceContent({
       unit: unitsForSelect[0] ?? '',
       cipherQuantities: buildEmptyAllocations(ciphersForSelect),
     })
-    setMaterialModalOpen(true)
+    setMaterialDialog('choose')
+  }
+
+  function openMaterialImport() {
+    setMaterialDialog(null)
+    setExcelMenuOpen(false)
+    setMaterialImportDraft(null)
+    setMaterialImportError('')
+    setMaterialImportOpen(true)
   }
 
   function openSettingsPage() {
@@ -1521,7 +1503,7 @@ function ProjectWorkspaceContent({
     })
     setMaterialTypeDraft(materialTypeSettings)
     setSection('settings')
-    setMaterialModalOpen(false)
+    setMaterialDialog(null)
     setExcelMenuOpen(false)
   }
 
@@ -1609,7 +1591,7 @@ function ProjectWorkspaceContent({
           ? ''
           : String(line.alternativeUnitFactor),
     })
-    setMaterialModalOpen(true)
+    setMaterialDialog('form')
   }
 
   function saveProjectLine() {
@@ -1698,7 +1680,7 @@ function ProjectWorkspaceContent({
       setSelectedLineId(duplicateLine.id ?? '')
       setNewLine(emptyNewLine)
       setEditingLineId(null)
-      setMaterialModalOpen(false)
+      setMaterialDialog(null)
       setNotice(
         'Такая комбинация уже есть. Выбрала существующую позицию в таблице.',
       )
@@ -1782,13 +1764,12 @@ function ProjectWorkspaceContent({
         : [...nextLines, ...current],
     )
     setSelectedLineId(nextLines[0]?.id ?? selectedLineId)
-    setSelectedCombinationKey(null)
     setCipherFilter('all')
     setTableFilterResetVersion((version) => version + 1)
     flashMaterialRow(nextGroupKey, changedCellKeys)
     setNewLine(emptyNewLine)
     setEditingLineId(null)
-    setMaterialModalOpen(false)
+    setMaterialDialog(null)
     const message = editingLineId
       ? `Изменение материала ${newLine.projectMaterialName.trim()} добавлено в правки.`
       : `Материал ${newLine.projectMaterialName.trim()} добавлен в правки.`
@@ -1993,8 +1974,6 @@ function ProjectWorkspaceContent({
       projectEditor.importRows(rows, projectImportMode)
       setMaterialImportOpen(false)
       setMaterialImportDraft(null)
-      setSelectedCombinationKey(null)
-      setImportedCombinationKeys([])
       setCipherFilter('all')
       setTableFilterResetVersion((version) => version + 1)
       if (projectEditor.read()) setProjectReviewOpen(true)
@@ -2539,11 +2518,7 @@ function ProjectWorkspaceContent({
                           <button
                             className="flex w-full items-center gap-3 px-3 py-3 text-left text-sm text-stone-700 hover:bg-stone-50"
                             type="button"
-                            onClick={() => {
-                              setExcelMenuOpen(false)
-                              setMaterialImportDraft(null)
-                              setMaterialImportOpen(true)
-                            }}
+                            onClick={openMaterialImport}
                           >
                             <FileInput size={15} />
                             Импорт проектной базы
@@ -2629,16 +2604,10 @@ function ProjectWorkspaceContent({
                     ciphers={ciphersForSelect}
                     highlight={materialHighlight}
                     lines={filteredLines}
-                    selectedCombination={selectedCombination}
-                    selectedImportedCount={importedCombinationKeys.length}
                     selectedLineId={selectedLine?.id ?? ''}
                     tableFilterResetVersion={tableFilterResetVersion}
                     onAddMaterial={openAddMaterialModal}
                     onChangeCipherFilter={setCipherFilter}
-                    onClearSelectedCombination={() => {
-                      setSelectedCombinationKey(null)
-                      setImportedCombinationKeys([])
-                    }}
                     onRequestDelete={(material) =>
                       setPendingDeleteMaterial(material)
                     }
@@ -2705,6 +2674,33 @@ function ProjectWorkspaceContent({
                 {notice} {lastAction !== notice ? lastAction : ''}
               </div>
 
+              <Modal
+                open={materialDialog === 'choose'}
+                title="Добавить материал"
+                onClose={() => setMaterialDialog(null)}
+              >
+                <div className="grid gap-3">
+                  <Button
+                    className="h-12 justify-start"
+                    onClick={() => setMaterialDialog('form')}
+                  >
+                    <Plus size={18} />
+                    Создать вручную
+                  </Button>
+                  <Button
+                    className="h-12 justify-start"
+                    variant="outline"
+                    onClick={() => {
+                      setProjectImportMode('changes')
+                      openMaterialImport()
+                    }}
+                  >
+                    <FileSpreadsheet size={18} />
+                    Добавить через Excel
+                  </Button>
+                </div>
+              </Modal>
+
               <MaterialModal
                 error={materialSaveError}
                 alternativeUnits={configuredUnits}
@@ -2714,32 +2710,19 @@ function ProjectWorkspaceContent({
                 existingMaterials={materialCombinations}
                 form={newLine}
                 materialTypes={materialTypesForSelect}
-                open={materialModalOpen}
+                open={materialDialog === 'form'}
+                onBack={() => setMaterialDialog('choose')}
                 units={unitsForSelect}
                 onChange={(value) => {
                   setMaterialSaveError('')
                   setNewLine(value)
                 }}
                 onClose={() => {
-                  setMaterialModalOpen(false)
+                  setMaterialDialog(null)
                   setEditingLineId(null)
                 }}
                 onOpenSettings={openSettingsPage}
                 onSubmit={saveProjectLine}
-                onEditExisting={openEditMaterialModal}
-                onUseExisting={(row) => {
-                  setSelectedLineId(row.firstLineId)
-                  setSelectedCombinationKey(row.key)
-                  setImportedCombinationKeys([])
-                  setCipherFilter('all')
-                  setSection('database')
-                  setMaterialModalOpen(false)
-                  setEditingLineId(null)
-                  setNotice(
-                    'Выбрана существующая комбинация. Количество можно заполнить в таблице по нужному шифру.',
-                  )
-                  setLastAction('Использована существующая комбинация.')
-                }}
               />
 
               {projectReviewOpen && projectEditor.draft && (
@@ -2891,13 +2874,10 @@ function DatabaseSection({
   ciphers,
   highlight,
   lines,
-  selectedCombination,
-  selectedImportedCount,
   selectedLineId,
   tableFilterResetVersion,
   onAddMaterial,
   onChangeCipherFilter,
-  onClearSelectedCombination,
   onEditLine,
   onRequestDelete,
   onSelectLine,
@@ -2916,14 +2896,11 @@ function DatabaseSection({
   ciphers: Array<string>
   highlight: MaterialHighlight | null
   lines: Array<SubobjectMaterialMetric>
-  selectedCombination: MaterialMatrixRow | undefined
-  selectedImportedCount: number
   selectedLineId: string
   tableFilterResetVersion: number
   onGridReady: (api: GridApi<MaterialMatrixRow> | null) => void
   onAddMaterial: () => void
   onChangeCipherFilter: (value: string) => void
-  onClearSelectedCombination: () => void
   onEditLine: (lineId: string) => void
   onRequestDelete: (material: PendingDeleteMaterial) => void
   onSelectLine: (lineId: string) => void
@@ -2952,15 +2929,10 @@ function DatabaseSection({
   const [gridRowCount, setGridRowCount] = useState<number | null>(null)
   useEscapeAction({
     kind: 'filters',
-    enabled:
-      !!search ||
-      cipherFilter !== 'all' ||
-      !!selectedCombination ||
-      selectedImportedCount > 0,
+    enabled: !!search || cipherFilter !== 'all',
     onEscape: () => {
       setSearch('')
       onChangeCipherFilter('all')
-      onClearSelectedCombination()
     },
   })
 
@@ -3028,31 +3000,6 @@ function DatabaseSection({
           </div>
         </CardHeader>
         <CardContent className="flex min-h-0 flex-1 flex-col p-0">
-          {selectedCombination || selectedImportedCount > 0 ? (
-            <div className="shrink-0 border-t border-slate-200 bg-blue-50/40 px-4 py-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <div className="text-xs font-medium uppercase text-blue-700">
-                    {selectedCombination
-                      ? 'Показана выбранная комбинация'
-                      : 'Показаны импортированные позиции'}
-                  </div>
-                  <div className="mt-1 truncate text-sm font-medium text-slate-900">
-                    {selectedCombination
-                      ? selectedCombination.projectMaterialName
-                      : `${selectedImportedCount} позиций`}
-                  </div>
-                </div>
-                <Button
-                  className="shrink-0"
-                  variant="outline"
-                  onClick={onClearSelectedCombination}
-                >
-                  Сбросить фильтр
-                </Button>
-              </div>
-            </div>
-          ) : null}
           {matrixRows.length > 0 ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <ProjectMaterialGrid
@@ -13438,10 +13385,9 @@ function MaterialModal({
   units,
   onChange,
   onClose,
-  onEditExisting,
+  onBack,
   onOpenSettings,
   onSubmit,
-  onUseExisting,
 }: {
   error: string
   alternativeUnits: Array<string>
@@ -13455,26 +13401,10 @@ function MaterialModal({
   units: Array<string>
   onChange: (value: typeof emptyNewLine) => void
   onClose: () => void
-  onEditExisting: (lineId: string) => void
+  onBack: () => void
   onOpenSettings: () => void
   onSubmit: () => void
-  onUseExisting: (row: MaterialMatrixRow) => void
 }) {
-  const [combinationSearch, setCombinationSearch] = useState('')
-  const [creatingNew, setCreatingNew] = useState(false)
-  const search = combinationSearch.trim()
-  const isPassportVisible = editing || creatingNew
-  const isCreatePassportOnly = creatingNew && !editing
-  const isLookupVisible = !editing && !isCreatePassportOnly
-  const foundCombinations = useMemo(
-    () =>
-      search.length > 0
-        ? existingMaterials
-            .filter((row) => materialCombinationMatchesSearch(row, search))
-            .slice(0, isPassportVisible ? 8 : 14)
-        : existingMaterials.slice(0, isPassportVisible ? 5 : 12),
-    [existingMaterials, isPassportVisible, search],
-  )
   const saveHint = getMaterialFormSaveHint({
     alternativeUnits,
     documents,
@@ -13486,24 +13416,13 @@ function MaterialModal({
     alloys,
   })
 
-  useEffect(() => {
-    if (open) {
-      setCombinationSearch('')
-      setCreatingNew(editing)
-    }
-  }, [editing, open])
-
   return (
     <Modal
       open={open}
       size="lg"
-      title={editing ? 'Редактирование материала' : 'Материал проектной базы'}
+      title={editing ? 'Редактирование материала' : 'Создать вручную'}
       onClose={onClose}
     >
-      <EscapeFilters
-        active={isLookupVisible && !!combinationSearch}
-        onReset={() => setCombinationSearch('')}
-      />
       <div className="grid gap-4">
         {error ? (
           <div
@@ -13513,327 +13432,190 @@ function MaterialModal({
             {error}
           </div>
         ) : null}
-        <div
-          className={`grid gap-4 ${
-            editing || isCreatePassportOnly
-              ? 'lg:grid-cols-1'
-              : isPassportVisible
-                ? 'lg:grid-cols-[minmax(380px,1fr)_minmax(430px,500px)]'
-                : 'lg:grid-cols-1'
-          }`}
-        >
-          {isLookupVisible ? (
-            <section className="grid min-h-[620px] grid-rows-[auto_1fr] overflow-hidden rounded-md border border-slate-200 bg-white">
-              <div className="border-b border-slate-200 bg-white p-4">
-                <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                  <div className="min-w-0 max-w-3xl">
-                    <div className="text-sm font-medium text-slate-900">
-                      Существующие комбинации
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    <Button
-                      className="justify-center"
-                      variant={creatingNew ? 'secondary' : 'outline'}
-                      onClick={() => setCreatingNew(true)}
-                    >
-                      <Plus size={16} />
-                      Создать вручную
-                    </Button>
+        <section className="min-h-[620px] overflow-hidden rounded-md border border-slate-200 bg-white">
+          <div
+            className="grid h-full grid-rows-[auto_1fr_auto]"
+            onKeyDown={(event) => {
+              if (
+                event.key !== 'Enter' ||
+                event.shiftKey ||
+                (event.target instanceof HTMLElement &&
+                  event.target.closest('button')) ||
+                saveHint
+              ) {
+                return
+              }
+              event.preventDefault()
+              onSubmit()
+            }}
+          >
+            <div className="border-b border-slate-200 bg-white px-4 py-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="text-sm font-medium text-slate-900">
+                    {editing ? 'Паспорт материала' : 'Новая комбинация'}
                   </div>
                 </div>
-                <div className="relative mt-3">
-                  <Search
-                    className="pointer-events-none absolute left-3 top-2.5 text-slate-400"
-                    size={16}
-                  />
-                  <Input
-                    className="pl-9"
-                    placeholder="Поиск существующей комбинации"
-                    value={combinationSearch}
-                    onChange={(event) =>
-                      setCombinationSearch(event.target.value)
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="min-h-0 overflow-auto bg-white">
-                {foundCombinations.length > 0 ? (
-                  foundCombinations.map((row, index) => (
-                    <div
-                      key={row.key}
-                      className={`grid w-full cursor-pointer gap-2.5 border-b border-slate-200/80 px-4 py-3 text-left shadow-[inset_0_1px_0_rgba(148,163,184,0.12)] transition-colors last:border-0 hover:bg-blue-50/50 ${
-                        index % 2 === 0 ? 'bg-white' : 'bg-slate-50/45'
-                      }`}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => onUseExisting(row)}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' && event.key !== ' ') {
-                          return
-                        }
-
-                        event.preventDefault()
-                        onUseExisting(row)
-                      }}
-                    >
-                      <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
-                        <div className="min-w-0">
-                          <div className="material-name-clamp text-[15px] font-medium leading-6 text-slate-900">
-                            {row.projectMaterialName}
-                          </div>
-                          <div className="mt-0.5 text-[13px] leading-5 text-slate-500">
-                            {row.materialType || 'Тип не указан'}
-                            {row.orderCode &&
-                              ` · Номер партии: ${row.orderCode}`}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center">
-                          <button
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-600 shadow-sm shadow-slate-200/50 hover:bg-slate-50 hover:text-slate-900"
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              onEditExisting(row.firstLineId)
-                            }}
-                          >
-                            <Pencil size={13} />
-                            Паспорт
-                          </button>
-                        </div>
-                      </div>
-                      <div className="grid overflow-hidden rounded-lg border border-slate-200 bg-white sm:grid-cols-[minmax(220px,1.35fr)_140px_minmax(140px,0.85fr)_110px]">
-                        <MaterialCombinationMeta
-                          label="Нормативный документ"
-                          value={row.normativeDocument || 'не указан'}
-                        />
-                        <MaterialCombinationMeta
-                          label="Единица измерения"
-                          value={row.unit}
-                        />
-                        <MaterialCombinationMeta
-                          label="Состав"
-                          value={row.material || 'не указан'}
-                        />
-                        <MaterialCombinationMeta
-                          align="right"
-                          label="Масса"
-                          value={
-                            row.unitWeight === null
-                              ? 'не указана'
-                              : formatQuantity(row.unitWeight)
-                          }
-                        />
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="px-3 py-8 text-center text-sm text-slate-500">
-                    Похожих комбинаций не найдено.
-                  </div>
-                )}
-              </div>
-            </section>
-          ) : null}
-
-          {isPassportVisible ? (
-            <section className="min-h-[620px] overflow-hidden rounded-md border border-slate-200 bg-white">
-              <div
-                className="grid h-full grid-rows-[auto_1fr_auto]"
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.shiftKey || saveHint) {
-                    return
-                  }
-
-                  event.preventDefault()
-                  onSubmit()
-                }}
-              >
-                <div className="border-b border-slate-200 bg-white px-4 py-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div>
-                      <div className="text-sm font-medium text-slate-900">
-                        {editing ? 'Паспорт материала' : 'Новая комбинация'}
-                      </div>
-                    </div>
-                    {isCreatePassportOnly ? (
-                      <Button
-                        className="shrink-0"
-                        variant="outline"
-                        onClick={() => setCreatingNew(false)}
-                      >
-                        К поиску
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="min-h-0 overflow-auto px-4 py-4">
-                  <div
-                    className={`grid gap-4 ${
-                      isCreatePassportOnly ? 'xl:grid-cols-2' : ''
-                    }`}
+                {!editing ? (
+                  <Button
+                    className="shrink-0"
+                    variant="outline"
+                    onClick={onBack}
                   >
-                    <div
-                      className={
-                        isCreatePassportOnly ? 'xl:col-span-2' : undefined
-                      }
-                    >
-                      <Button variant="outline" onClick={onOpenSettings}>
-                        <Settings size={16} />
-                        Настройки
-                      </Button>
-                    </div>
-
-                    <FormSection title="Основные данные">
-                      <Field label="Тип материала">
-                        <AppSelect
-                          label="Тип материала"
-                          options={buildSelectOptions(
-                            'Выберите тип',
-                            materialTypes,
-                            form.materialType,
-                          )}
-                          value={form.materialType}
-                          onChange={(value) =>
-                            onChange({ ...form, materialType: value })
-                          }
-                        />
-                      </Field>
-                      <Field label="Наименование по проекту">
-                        <Input
-                          aria-label="Наименование по проекту"
-                          placeholder="Введите наименование по проекту"
-                          value={form.projectMaterialName}
-                          onChange={(event) =>
-                            onChange({
-                              ...form,
-                              projectMaterialName: event.target.value,
-                            })
-                          }
-                        />
-                      </Field>
-                      <Field label="Номер партии">
-                        <Input
-                          aria-label="Номер партии"
-                          value={form.orderCode}
-                          onChange={(event) =>
-                            onChange({ ...form, orderCode: event.target.value })
-                          }
-                        />
-                      </Field>
-                    </FormSection>
-
-                    <FormSection title="Нормативный документ и свойства">
-                      <Field label="Нормативный документ">
-                        <AutocompleteInput
-                          options={documents}
-                          placeholder="Начните вводить нормативный документ"
-                          value={form.normativeDocument}
-                          onChange={(value) =>
-                            onChange({ ...form, normativeDocument: value })
-                          }
-                        />
-                      </Field>
-                      <Field label="Состав">
-                        <AutocompleteInput
-                          options={alloys}
-                          placeholder="Начните вводить состав"
-                          value={form.material}
-                          onChange={(value) =>
-                            onChange({ ...form, material: value })
-                          }
-                        />
-                      </Field>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Единица измерения">
-                          <AutocompleteInput
-                            ariaLabel="Единица измерения"
-                            options={units}
-                            placeholder="Например: м"
-                            value={form.unit}
-                            onChange={(value) =>
-                              onChange({ ...form, unit: value })
-                            }
-                          />
-                        </Field>
-                        <Field label="Масса единицы">
-                          <Input
-                            inputMode="decimal"
-                            value={form.unitWeight}
-                            onChange={(event) =>
-                              onChange({
-                                ...form,
-                                unitWeight: event.target.value,
-                              })
-                            }
-                          />
-                        </Field>
-                      </div>
-                    </FormSection>
-
-                    <FormSection title="Пересчёт в альтернативную единицу">
-                      <Field label="Альтернативная единица измерения">
-                        <AutocompleteInput
-                          ariaLabel="Альтернативная единица измерения"
-                          options={alternativeUnits}
-                          placeholder="Например: кг"
-                          value={form.alternativeUnit}
-                          onChange={(value) =>
-                            onChange({ ...form, alternativeUnit: value })
-                          }
-                        />
-                      </Field>
-                      <Field
-                        label={`Количество альтернативных единиц на 1 ${form.unit || 'основную единицу'}`}
-                      >
-                        <Input
-                          aria-label="Количество альтернативных единиц на одну основную"
-                          inputMode="decimal"
-                          placeholder="Например: 2,5"
-                          value={form.alternativeUnitFactor}
-                          onChange={(event) =>
-                            onChange({
-                              ...form,
-                              alternativeUnitFactor: event.target.value,
-                            })
-                          }
-                        />
-                      </Field>
-                      <p className="text-sm text-slate-500">
-                        {form.alternativeUnit.trim() &&
-                        !getAlternativeConversionError(
-                          form.alternativeUnit,
-                          form.alternativeUnitFactor,
-                        )
-                          ? `1 ${form.unit} = ${form.alternativeUnitFactor} ${form.alternativeUnit}. Количество в заявках, получении и выдаче рассчитается автоматически.`
-                          : 'Необязательно. Укажите, сколько альтернативных единиц содержится в одной основной. Масса единицы не подставляется автоматически.'}
-                      </p>
-                    </FormSection>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3">
-                  {saveHint && (
-                    <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-800">
-                      {saveHint}
-                    </div>
-                  )}
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={onClose}>
-                      Отмена
-                    </Button>
-                    <Button disabled={Boolean(saveHint)} onClick={onSubmit}>
-                      <Plus size={16} />
-                      {editing ? 'Сохранить' : 'Создать комбинацию'}
-                    </Button>
-                  </div>
-                </div>
+                    Назад
+                  </Button>
+                ) : null}
               </div>
-            </section>
-          ) : null}
-        </div>
+            </div>
+            <div className="min-h-0 overflow-auto px-4 py-4">
+              <div className={`grid gap-4 ${!editing ? 'xl:grid-cols-2' : ''}`}>
+                <div className={!editing ? 'xl:col-span-2' : undefined}>
+                  <Button variant="outline" onClick={onOpenSettings}>
+                    <Settings size={16} />
+                    Настройки
+                  </Button>
+                </div>
+                <FormSection title="Основные данные">
+                  <Field label="Тип материала">
+                    <AppSelect
+                      label="Тип материала"
+                      options={buildSelectOptions(
+                        'Выберите тип',
+                        materialTypes,
+                        form.materialType,
+                      )}
+                      value={form.materialType}
+                      onChange={(value) =>
+                        onChange({ ...form, materialType: value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Наименование по проекту">
+                    <Input
+                      aria-label="Наименование по проекту"
+                      placeholder="Введите наименование по проекту"
+                      value={form.projectMaterialName}
+                      onChange={(event) =>
+                        onChange({
+                          ...form,
+                          projectMaterialName: event.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Номер партии">
+                    <Input
+                      aria-label="Номер партии"
+                      value={form.orderCode}
+                      onChange={(event) =>
+                        onChange({ ...form, orderCode: event.target.value })
+                      }
+                    />
+                  </Field>
+                </FormSection>
+                <FormSection title="Нормативный документ и свойства">
+                  <Field label="Нормативный документ">
+                    <AutocompleteInput
+                      options={documents}
+                      placeholder="Начните вводить нормативный документ"
+                      value={form.normativeDocument}
+                      onChange={(value) =>
+                        onChange({ ...form, normativeDocument: value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Состав">
+                    <AutocompleteInput
+                      options={alloys}
+                      placeholder="Начните вводить состав"
+                      value={form.material}
+                      onChange={(value) =>
+                        onChange({ ...form, material: value })
+                      }
+                    />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Единица измерения">
+                      <AutocompleteInput
+                        ariaLabel="Единица измерения"
+                        options={units}
+                        placeholder="Например: м"
+                        value={form.unit}
+                        onChange={(value) => onChange({ ...form, unit: value })}
+                      />
+                    </Field>
+                    <Field label="Масса единицы">
+                      <Input
+                        inputMode="decimal"
+                        value={form.unitWeight}
+                        onChange={(event) =>
+                          onChange({
+                            ...form,
+                            unitWeight: event.target.value,
+                          })
+                        }
+                      />
+                    </Field>
+                  </div>
+                </FormSection>
+                <FormSection title="Пересчёт в альтернативную единицу">
+                  <Field label="Альтернативная единица измерения">
+                    <AutocompleteInput
+                      ariaLabel="Альтернативная единица измерения"
+                      options={alternativeUnits}
+                      placeholder="Например: кг"
+                      value={form.alternativeUnit}
+                      onChange={(value) =>
+                        onChange({ ...form, alternativeUnit: value })
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label={`Количество альтернативных единиц на 1 ${form.unit || 'основную единицу'}`}
+                  >
+                    <Input
+                      aria-label="Количество альтернативных единиц на одну основную"
+                      inputMode="decimal"
+                      placeholder="Например: 2,5"
+                      value={form.alternativeUnitFactor}
+                      onChange={(event) =>
+                        onChange({
+                          ...form,
+                          alternativeUnitFactor: event.target.value,
+                        })
+                      }
+                    />
+                  </Field>
+                  <p className="text-sm text-slate-500">
+                    {form.alternativeUnit.trim() &&
+                    !getAlternativeConversionError(
+                      form.alternativeUnit,
+                      form.alternativeUnitFactor,
+                    )
+                      ? `1 ${form.unit} = ${form.alternativeUnitFactor} ${form.alternativeUnit}. Количество в заявках, получении и выдаче рассчитается автоматически.`
+                      : 'Необязательно. Укажите, сколько альтернативных единиц содержится в одной основной. Масса единицы не подставляется автоматически.'}
+                  </p>
+                </FormSection>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3">
+              {saveHint && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-800">
+                  {saveHint}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={onClose}>
+                  Отмена
+                </Button>
+                <Button disabled={Boolean(saveHint)} onClick={onSubmit}>
+                  <Plus size={16} />
+                  {editing ? 'Сохранить' : 'Создать комбинацию'}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </Modal>
   )
@@ -15316,7 +15098,7 @@ function getMaterialFormSaveHint({
     const duplicate = existingMaterials.find((row) => row.key === nextGroupKey)
 
     if (duplicate) {
-      return `Нельзя создать дубль: такая комбинация уже есть (${duplicate.projectMaterialName}). Выберите ее в списке слева.`
+      return `Нельзя создать дубль: такая комбинация уже есть (${duplicate.projectMaterialName}). Найдите её в проектной базе.`
     }
   }
 
