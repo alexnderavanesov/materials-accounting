@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { GridState } from 'ag-grid-community'
+import { roundToThreeDecimals } from './material-quantity'
 
 const key = 'materials.workspaceView.v1:database.agGrid.v1'
 const ids = z.array(z.string())
@@ -52,7 +53,25 @@ const stateSchema = z.object({
 export function readProjectGridState(): GridState {
   try {
     const saved = sessionStorage.getItem(key)
-    if (saved) return stateSchema.parse(JSON.parse(saved))
+    if (saved) {
+      const state = stateSchema.parse(JSON.parse(saved))
+      const factor = state.filter?.filterModel?.alternativeUnitFactor
+      if (factor?.filterType === 'set' && Array.isArray(factor.values)) {
+        // The factor checklist now uses one numeric key per displayed thousandth.
+        factor.values = [
+          ...new Set(
+            factor.values.map((value: unknown) =>
+              typeof value === 'string' &&
+              value.trim() &&
+              Number.isFinite(Number(value))
+                ? String(roundToThreeDecimals(Number(value)))
+                : value,
+            ),
+          ),
+        ]
+      }
+      return state
+    }
     const legacy = JSON.parse(
       sessionStorage.getItem('materials.workspaceView.v1:database.filters') ??
         '{}',

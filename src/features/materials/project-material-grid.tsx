@@ -2,6 +2,7 @@ import { RowActionButton } from '#/components/ui/row-action'
 import {
   formatMaterialQuantity,
   roundMaterialQuantity,
+  roundToThreeDecimals,
 } from './material-quantity'
 import { projectFieldValue } from './project-edit-draft'
 import type { ProjectEditableField } from './project-edit-draft'
@@ -33,6 +34,10 @@ import { materialsColumnFilter } from './materials-column-filter'
 
 const quantityError =
   'Введите количество не меньше нуля. Дробную часть можно отделить запятой или точкой.'
+const factorFormat = new Intl.NumberFormat('ru-RU', {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+})
 const defaultColDef: ColDef<MaterialMatrixRow> = {
   sortable: true,
   resizable: true,
@@ -136,12 +141,24 @@ export function ProjectMaterialGrid({
             column.align === 'center'
               ? 'materials-grid-header-center'
               : undefined,
-          valueFormatter: ({ value }) =>
-            typeof value === 'number'
-              ? formatMaterialQuantity(value)
-              : String(value || '—'),
           useValueFormatterForExport: false,
-          tooltipField: column.key,
+          ...(column.key === 'alternativeUnitFactor'
+            ? {
+                filterValueGetter: ({ data }) =>
+                  data?.alternativeUnitFactor == null
+                    ? null
+                    : roundToThreeDecimals(data.alternativeUnitFactor),
+                valueFormatter: ({ value }) =>
+                  value == null ? '—' : factorFormat.format(value),
+                tooltipValueGetter: ({ valueFormatted }) => valueFormatted,
+              }
+            : {
+                tooltipField: column.key,
+                valueFormatter: ({ value }) =>
+                  typeof value === 'number'
+                    ? formatMaterialQuantity(value)
+                    : String(value || '—'),
+              }),
           editable: !!onUpdateField,
           cellEditor: 'agTextCellEditor',
           cellEditorParams: {

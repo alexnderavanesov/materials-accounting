@@ -159,6 +159,49 @@ describe('project quantity input', () => {
 })
 
 describe('project AG Grid integration', () => {
+  it('displays three decimals and filters all coefficients that round to the same value', async () => {
+    const factors = [0.004761904762, 0.0051, 0.01, 0.0125, null]
+    const rows = factors.map((alternativeUnitFactor, index) => ({
+      ...fixture()[0]!,
+      key: String(index),
+      lineIds: [String(index)],
+      projectMaterialName: `Материал ${index}`,
+      alternativeUnitFactor,
+    }))
+    saveProjectGridState({
+      filter: {
+        filterModel: {
+          alternativeUnitFactor: {
+            filterType: 'set',
+            values: ['0.004761904762'],
+          },
+        },
+      },
+    })
+    render(<Harness initialRows={rows} />)
+    const api = await projectGridApi()
+    await waitFor(() => expect(api.getDisplayedRowCount()).toBe(2))
+    expect(
+      (await gridCell('Материал 0', 'alternativeUnitFactor')).textContent,
+    ).toBe('0,005')
+    const header = screen.getByRole('columnheader', {
+      name: /^А.КОЛ-ВО НА 1 ЕИ/,
+    })
+    fireEvent.click(header.querySelector('.ag-header-cell-filter-button')!)
+    expect(
+      await screen.findByRole<HTMLInputElement>('checkbox', { name: '0,005' }),
+    ).toHaveProperty('checked', true)
+    for (const name of ['0,010', '0,013', 'Пусто']) {
+      expect(screen.getByRole('checkbox', { name })).toHaveProperty(
+        'checked',
+        false,
+      )
+    }
+    fireEvent.click(screen.getByRole('checkbox', { name: '0,010' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Применить' }))
+    await waitFor(() => expect(api.getDisplayedRowCount()).toBe(3))
+  })
+
   it('opens the column filter on demand and applies its input without changing quantities', async () => {
     render(<Harness />)
     const api = await projectGridApi()

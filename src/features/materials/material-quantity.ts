@@ -1,7 +1,7 @@
 const meterUnit = /^(?:м|m|метр(?:а|ов|ы)?|пог\.?\s*м|м\s*пог)\.?$/i
 const meters = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 })
 const otherUnits = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 12 })
-const meterDecimal = new Intl.NumberFormat('en-US', {
+const threeDecimalPlaces = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 3,
   useGrouping: false,
 })
@@ -12,9 +12,13 @@ export function formatMaterialQuantity(value: number, unit?: string) {
   )
 }
 
+export function roundToThreeDecimals(value: number) {
+  return Number(threeDecimalPlaces.format(value))
+}
+
 export function roundMaterialQuantity(value: number, unit?: string) {
   return meterUnit.test(unit?.trim() ?? '') && Number.isFinite(value)
-    ? Number(meterDecimal.format(value))
+    ? roundToThreeDecimals(value)
     : value
 }
 
@@ -24,5 +28,5 @@ export function materialQuantityInputText(text: string, unit?: string) {
   const decimal = text.trim().replace(/\s/g, '').replace(',', '.')
   if (!decimal || !Number.isFinite(Number(decimal))) return text
   if (!/[eE]|\.\d{4}/.test(decimal)) return text
-  return meterDecimal.format(Number(decimal)).replace('.', ',')
+  return threeDecimalPlaces.format(Number(decimal)).replace('.', ',')
 }
