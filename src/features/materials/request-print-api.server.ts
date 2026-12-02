@@ -1,4 +1,5 @@
 import { printOutput } from './print-output.server'
+import { requestNumberLabel } from './document-number'
 import { z } from 'zod'
 import { buildRequestPrintData } from './request-print-data'
 import {
@@ -132,7 +133,7 @@ export function createRequestPrintHandler(
         return await printOutput(
           excel,
           convert,
-          `Заявка ${data.headers.number}`,
+          requestNumberLabel(data.headers.number),
           body.format,
         )
       }

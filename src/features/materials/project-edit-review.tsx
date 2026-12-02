@@ -1,4 +1,5 @@
 import { formatMaterialQuantity as fmt } from './material-quantity'
+import { requestNumberLabel } from './document-number'
 import { DateInput } from '#/components/ui/date-input'
 import { SelectField } from '#/components/ui/select-field'
 import { useMemo, useRef, useState } from 'react'
@@ -144,7 +145,7 @@ export function ProjectEditReview({
   const impactRows = [
     ...cancellations.map(({ row, amount }) => ({
       key: `request:${row.id}`,
-      text: `Заявка ${row.number ?? row.id}: отменить ожидание ${fmt(amount, row.projectUnit)}`,
+      text: `${requestNumberLabel(row.number ?? row.id)}: отменить ожидание ${fmt(amount, row.projectUnit)}`,
     })),
     ...consequences.map((row) => ({
       key: `line:${row.line.id}`,

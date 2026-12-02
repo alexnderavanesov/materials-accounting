@@ -514,7 +514,13 @@ describe('template persistence and print API', () => {
     const dir = await directory(),
       workspace = createWorkspaceStore(dir),
       templates = createPrintTemplateStore(dir)
-    await workspace.save(fixture(), null)
+    const snapshot = fixture()
+    const number =
+      'Заявка 0389 Трубопроводы / трубная продукция 29-36-RD-700/2-ONHP-PI-TX2'
+    for (const entry of snapshot.materialRequests) {
+      if (entry.number === 'ЗП-1') entry.number = number
+    }
+    await workspace.save(snapshot, null)
     const saved = await workspace.load(),
       original = await templates.load()
     const convert = vi.fn(async (_bytes: Buffer) => Buffer.from('%PDF-test'))
@@ -542,6 +548,10 @@ describe('template persistence and print API', () => {
       apiRequest({ ...print, format: 'bundle' }),
     )
     const bundle = await bundleResponse.json()
+    expect(bundle.name).toBe(number)
+    expect(
+      decodeURIComponent(response.headers.get('content-disposition')!),
+    ).toContain(`${number}.pdf`)
     expect(bundle.pdf).toBe(Buffer.from('%PDF-test').toString('base64'))
     expect(Buffer.from(bundle.excel, 'base64')).toEqual(
       convert.mock.calls[1]![0],
@@ -550,6 +560,9 @@ describe('template persistence and print API', () => {
       apiRequest({ ...print, format: 'xlsx' }),
     )
     expect(excelResponse.headers.get('content-type')).toContain('spreadsheetml')
+    expect(
+      decodeURIComponent(excelResponse.headers.get('content-disposition')!),
+    ).toContain(`${number}.xlsx`)
     expect(convert).toHaveBeenCalledTimes(2)
     const printed = await workbook(convert.mock.calls[0]![0])
     expect(printed.worksheets[0]!.getCell('F8').value).toBe(7.5)

@@ -3,7 +3,7 @@ import {
   receiptDocumentLabel,
   receiptDocumentNumberLabel,
 } from './receipt-documents'
-import { normalizeDocumentNumber } from './document-number'
+import { normalizeDocumentNumber, requestNumberLabel } from './document-number'
 import { getOperationAlternative, getOperationConversion } from './domain'
 import type { SubobjectMaterialMetric } from './types'
 import type { WorkspaceSnapshot } from './workspace-snapshot'
@@ -121,7 +121,7 @@ export function buildQualityPrintData(
       const code = projectLines.get(row.projectLineId)?.orderCode
       return [
         `${materialName(row)} — ${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 9 }).format(row.presented)} ${row.unit}`,
-        row.requestNumber ? `заявка ${row.requestNumber}` : '',
+        row.requestNumber ? requestNumberLabel(row.requestNumber, 'заявка') : '',
         row.cipher ? `шифр ${row.cipher}` : '',
         code ? `номер партии ${code}` : '',
         row.factoryNumber ? `зав. №${row.factoryNumber}` : '',

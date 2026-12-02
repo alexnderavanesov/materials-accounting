@@ -87,6 +87,7 @@ import type {
   WorkspaceNavigation,
 } from './workspace-navigation'
 import { DocumentNumberingSettings } from './document-numbering-settings'
+import { requestNumberLabel } from './document-number'
 import { QualityPrintSettings } from './quality-print-ui'
 import {
   DocumentNumberingContext,
@@ -2026,7 +2027,7 @@ function ProjectWorkspaceContent({
       ),
     )
     setMaterialRequests((current) => [...entries, ...current])
-    const message = `Создана заявка ${entries[0]?.number ?? ''}: ${entries.length} позиций.`
+    const message = `Создана ${requestNumberLabel(entries[0]?.number ?? '', 'заявка')}: ${entries.length} позиций.`
     setNotice(message)
     setLastAction(message)
   }
@@ -2071,7 +2072,7 @@ function ProjectWorkspaceContent({
       ),
     )
     setMaterialRequests(nextRequests)
-    const message = `Обновлена заявка ${entries[0]?.number ?? originalNumber}: ${entries.length} позиций.`
+    const message = `Обновлена ${requestNumberLabel(entries[0]?.number ?? originalNumber, 'заявка')}: ${entries.length} позиций.`
     setNotice(message)
     setLastAction(message)
   }
@@ -2082,7 +2083,7 @@ function ProjectWorkspaceContent({
     )
     validateRequestChange(nextRequests)
     setMaterialRequests(nextRequests)
-    const message = `Удалена заявка ${number}.`
+    const message = `Удалена ${requestNumberLabel(number, 'заявка')}.`
     setNotice(message)
     setLastAction(message)
   }
@@ -5493,7 +5494,7 @@ function RequestsTable({
                         remaining: 'remaining',
                       },
                     }}
-                    label={`Заявка ${group.number}`}
+                    label={requestNumberLabel(group.number)}
                     rows={[
                       ...receiptProgress.map(({ entry, ...progress }) => {
                         const line = lineById.get(entry.projectLineId)
@@ -10007,7 +10008,7 @@ function ReceiptModal({
                                   </div>
                                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                                     <span className="rounded-md border border-blue-100 bg-blue-50 px-2 py-0.5 text-blue-700">
-                                      Заявка {request.number}
+                                      {requestNumberLabel(request.number)}
                                     </span>
                                     <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600">
                                       Шифр {request.cipher}
@@ -10591,7 +10592,7 @@ function ReceiptImportDialog({
                 <span className="rounded-md bg-white px-2.5 py-1 text-slate-700 ring-1 ring-slate-200">
                   Область:{' '}
                   {requestNumber
-                    ? `заявка ${requestNumber}`
+                    ? requestNumberLabel(requestNumber, 'заявка')
                     : 'найденные позиции'}
                 </span>
                 <span className="rounded-md bg-white px-2.5 py-1 text-slate-700 ring-1 ring-slate-200">

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { EscapeLayer } from '#/components/ui/escape-layer'
 import { createPortal } from 'react-dom'
 import { readPrintBundle } from './print-output'
+import { requestNumberLabel } from './document-number'
 import type { PrintBundle } from './print-output'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Printer, Upload, X } from 'lucide-react'
@@ -297,7 +298,7 @@ export function RequestPrintButton({
           pdf={bundle.pdf}
           excel={bundle.excel}
           pdfError={bundle.pdfError}
-          name={bundle.name || `Заявка ${number}`}
+          name={bundle.name || requestNumberLabel(number)}
           onClose={() => setBundle(null)}
         />
       ) : null}
