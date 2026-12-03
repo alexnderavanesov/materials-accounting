@@ -73,7 +73,9 @@ export function ProjectEditReview({
   onSourceQuantity: (id: string, quantity: number) => void
 }) {
   const form = useRef<HTMLFormElement>(null)
-  const [selectedKind, setKind] = useState<'revision' | 'correction' | ''>('')
+  const [selectedKind, setKind] = useState<
+    'revision' | 'correction' | 'addition' | ''
+  >('')
   const [date, setDate] = useState(localToday),
     [reason, setReason] = useState('')
   const [numbers, setNumbers] = useState<Record<string, string>>({})
@@ -112,11 +114,12 @@ export function ProjectEditReview({
     [draft.lines],
   )
   const preview = prepared?.draft === draft ? prepared.workspace : null
+  const impactPreview = kind === 'addition' ? null : preview
   const previousChanges = new Set(
     draft.baseline.projectChanges?.map((change) => change.id),
   )
   const affected = new Set(
-    preview?.projectChanges
+    impactPreview?.projectChanges
       ?.filter((change) => !previousChanges.has(change.id))
       .flatMap((change) =>
         change.items
@@ -127,8 +130,8 @@ export function ProjectEditReview({
           .map((item) => item.after.id),
       ),
   )
-  const consequences = preview
-    ? projectConsequences(preview).filter(
+  const consequences = impactPreview
+    ? projectConsequences(impactPreview).filter(
         (row) => affected.has(row.line.id!) && (row.surplus || row.toRequest),
       )
     : []
@@ -136,7 +139,7 @@ export function ProjectEditReview({
     draft.baseline.materialRequests.map((row) => [row.id, row]),
   )
   const cancellations =
-    preview?.materialRequests.flatMap((row) => {
+    impactPreview?.materialRequests.flatMap((row) => {
       const amount =
         cancelledRequestQuantity(row) -
         cancelledRequestQuantity(oldRequests.get(row.id) ?? row)
@@ -184,19 +187,18 @@ export function ProjectEditReview({
     }
     if (!kind) return
     try {
-      setPrepared({
-        draft,
-        workspace: prepareProjectDraft(draft, {
-          kind,
-          date,
-          reason,
-          author,
-          numbers,
-          replacements,
-        }),
+      const workspace = prepareProjectDraft(draft, {
+        kind,
+        date,
+        reason,
+        author,
+        numbers,
+        replacements,
       })
+      setPrepared({ draft, workspace })
       setError('')
       setSaveFailed(false)
+      return workspace
     } catch (cause) {
       setError(reviewError(cause, 'Проверьте правки.'))
     }
@@ -260,13 +262,11 @@ export function ProjectEditReview({
         onSubmit={async (event) => {
           event.preventDefault()
           if (saving) return
-          if (!preview) {
-            prepare()
-            return
-          }
+          const workspace = preview ?? prepare()
+          if (!workspace || (!preview && kind !== 'addition')) return
           setSaving(true)
           try {
-            await onApply(preview, draft.baseline)
+            await onApply(workspace, draft.baseline)
           } catch (cause) {
             setError(reviewError(cause, 'Не удалось сохранить изменения.'))
             setSaveFailed(true)
@@ -317,6 +317,11 @@ export function ProjectEditReview({
                       label: 'ИЗМ',
                       hint: 'Получен изменённый проект',
                     },
+                    {
+                      value: 'addition',
+                      label: 'Добавление',
+                      hint: 'Новые позиции или увеличение проектного количества',
+                    },
                   ] as const
                 ).map((option) => (
                   <label
@@ -336,6 +341,7 @@ export function ProjectEditReview({
                       }
                       onChange={() => {
                         setKind(option.value)
+                        if (option.value === 'addition') setReplacements({})
                         invalidate()
                       }}
                     />
@@ -375,7 +381,7 @@ export function ProjectEditReview({
             {kind === 'revision' &&
               changedScopes.length === 1 &&
               numberField(changedScopes[0]!, 0)}
-            {!onlyBaseline && (
+            {!onlyBaseline && kind !== 'addition' && (
               <label className="grid gap-1 text-sm">
                 {kind === 'correction'
                   ? 'Причина исправления'
@@ -444,13 +450,14 @@ export function ProjectEditReview({
                       before.unit !== after.unit
                     const delta =
                       after.plannedQuantity - (before?.plannedQuantity ?? 0)
-                    const candidates = !before
-                      ? draft.baseline.lines.filter(
-                          (line) =>
-                            line.project === after.project &&
-                            line.cipher === after.cipher,
-                        )
-                      : []
+                    const candidates =
+                      !before && kind !== 'addition'
+                        ? draft.baseline.lines.filter(
+                            (line) =>
+                              line.project === after.project &&
+                              line.cipher === after.cipher,
+                          )
+                        : []
                     return (
                       <tr
                         key={after.id}
@@ -519,7 +526,7 @@ export function ProjectEditReview({
                                     Будет создана связанная новая позиция
                                   </p>
                                 )}
-                              {!before && candidates.length > 0 && (
+                              {!!candidates.length && (
                                 <div className="grid gap-2">
                                   <SelectField
                                     aria-label={`Заменяет ${after.projectMaterialName}`}
@@ -646,7 +653,7 @@ export function ProjectEditReview({
             </div>
           )}
         </fieldset>
-        {preview && (
+        {impactPreview && (
           <section
             aria-label="Последствия изменений"
             className="grid max-h-64 gap-2 overflow-auto rounded-md bg-stone-50 p-3 text-sm"
@@ -730,11 +737,13 @@ export function ProjectEditReview({
           <Button type="submit" disabled={saving}>
             {saving
               ? 'Сохранение…'
-              : preview
-                ? onlyBaseline
-                  ? 'Сохранить исходный состав'
-                  : 'Подтвердить и сохранить'
-                : 'Показать последствия'}
+              : kind === 'addition'
+                ? 'Сохранить добавление'
+                : preview
+                  ? onlyBaseline
+                    ? 'Сохранить исходный состав'
+                    : 'Подтвердить и сохранить'
+                  : 'Показать последствия'}
           </Button>
         </div>
       </form>

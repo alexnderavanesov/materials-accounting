@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { projectChangeFixture } from './project-changes.fixtures'
-import { cipherKey, validateProjectAccounting } from './project-changes'
+import {
+  cipherKey,
+  projectConsequences,
+  reconcileProjectRequests,
+  validateProjectAccounting,
+} from './project-changes'
 import { effectiveRequestQuantity } from './project-change-types'
 import { localToday } from './quality-workflow'
 import {
@@ -59,6 +64,85 @@ const excel = (draft: ProjectEditDraft, quantity = 8) => {
   }
 }
 describe('project grid and Excel edit batches', () => {
+  it('adds materials and increases the plan without changing legacy requests or stock', () => {
+    const draft = fixture()
+    draft.baseline.materialRequests[0]!.quantity = 20
+    draft.lines[1]!.plannedQuantity += 3
+    draft.lines.push({
+      ...draft.lines[1]!,
+      id: 'new',
+      projectMaterialName: 'Фланец',
+    })
+    const next = prepareProjectDraft(draft, {
+      ...metadata(draft, 'addition'),
+      reason: '',
+    })
+    validateProjectAccounting(next, draft.baseline)
+    expect(next.projectChanges?.at(-1)).toMatchObject({
+      kind: 'addition',
+      number: '',
+      author: 'Тест',
+    })
+    expect(next.lines.map((line) => [line.id, line.plannedQuantity])).toEqual([
+      ['line', 10],
+      ['second', 7],
+      ['new', 7],
+    ])
+    expect(next.materialRequests).toEqual(draft.baseline.materialRequests)
+    expect(next.materialReceipts).toEqual(draft.baseline.materialReceipts)
+    expect(next.materialIssues).toEqual(draft.baseline.materialIssues)
+    expect(next.qualityWorkflow).toEqual(draft.baseline.qualityWorkflow)
+    expect(next.stockTransfers).toEqual(draft.baseline.stockTransfers)
+    expect(projectConsequences(next).every((row) => !row.change)).toBe(true)
+    expect(reconcileProjectRequests(next, localToday())).toEqual(
+      next.materialRequests,
+    )
+  })
+
+  it('preserves the previous revision as the basis for outstanding consequences', () => {
+    const draft = fixture()
+    draft.lines[0]!.plannedQuantity = 4
+    const revised = prepareProjectDraft(draft, metadata(draft))
+    const revision = revised.projectChanges!.at(-1)!
+    const expanded = {
+      baseline: revised,
+      lines: [
+        ...revised.lines,
+        { ...revised.lines[0]!, id: 'new', projectMaterialName: 'Фланец' },
+      ],
+    }
+    const next = prepareProjectDraft(expanded, metadata(expanded, 'addition'))
+    expect(next.projectChanges?.at(-1)?.previousId).toBe(revision.id)
+    expect(
+      projectConsequences(next).find((row) => row.line.id === 'line'),
+    ).toMatchObject({ change: { id: revision.id }, surplus: 2 })
+    expect(
+      projectConsequences(next).find((row) => row.line.id === 'new')?.change,
+    ).toBeUndefined()
+    expect(next.materialRequests).toEqual(revised.materialRequests)
+  })
+
+  it('rejects reductions, changes to material characteristics and replacements as additions', () => {
+    const draft = fixture()
+    const addition = metadata(draft, 'addition')
+    draft.lines[0]!.plannedQuantity -= 1
+    expect(() => prepareProjectDraft(draft, addition)).toThrow(/Для добавления/)
+    draft.lines[0]!.plannedQuantity += 2
+    draft.lines[0]!.unit = 'м'
+    expect(() => prepareProjectDraft(draft, addition)).toThrow(/Для добавления/)
+    draft.lines = structuredClone(draft.baseline.lines)
+    draft.lines.push({
+      ...draft.lines[0]!,
+      id: 'new',
+      projectMaterialName: 'Фланец',
+    })
+    const next = prepareProjectDraft(draft, addition)
+    next.projectChanges!.at(-1)!.items[0]!.replacesLineId = 'line'
+    expect(() => validateProjectAccounting(next, draft.baseline)).toThrow(
+      /Для добавления/,
+    )
+  })
+
   it('stages several cells without touching facts, commits one revision and cancellation for the cipher', () => {
     const draft = fixture(),
       original = structuredClone(draft.baseline)

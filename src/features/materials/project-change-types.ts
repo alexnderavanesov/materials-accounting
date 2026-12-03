@@ -36,7 +36,8 @@ export const projectChangeSchema = z
     id,
     project: z.string(),
     cipher: z.string().min(1),
-    kind: z.enum(['baseline', 'revision', 'correction']),
+    kind: z.enum(['baseline', 'revision', 'correction', 'addition']),
+    capturesExisting: z.literal(true).optional(),
     number: z.string(),
     date,
     author: z.string().min(1),
@@ -58,7 +59,12 @@ export const projectChangeSchema = z
     (value) => value.kind === 'baseline' || value.items.length > 0,
     'Изменение должно содержать позиции.',
   )
+  .refine((value) => !value.capturesExisting || value.kind === 'baseline')
 export type ProjectChange = z.infer<typeof projectChangeSchema>
+
+export const canAffectProjectOperations = (change: ProjectChange) =>
+  change.kind !== 'addition' && !change.capturesExisting
+
 export const requestCancellationSchema = z
   .object({
     id,

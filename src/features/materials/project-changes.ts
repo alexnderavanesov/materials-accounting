@@ -14,6 +14,7 @@ import { availableAssignedStock, stockAssignments } from './stock-assignments'
 import type { AssignmentWorkspace } from './stock-assignments'
 import {
   cancelledRequestQuantity,
+  canAffectProjectOperations,
   effectiveRequestQuantity,
   preciseProjectQuantity as precise,
   projectChangeSchema,
@@ -193,12 +194,19 @@ export function projectConsequences(workspace: ProjectChangeWorkspace) {
           ),
       ),
     )
-  const heads = new Map(
-    (workspace.projectChanges ?? []).map((change) => [
-      cipherKey(change.project, change.cipher),
-      change,
-    ]),
-  )
+  const heads = new Map<string, ProjectChange>()
+  const addedSinceLastChange = new Set<string>()
+  const changes = workspace.projectChanges ?? []
+  for (let index = changes.length - 1; index >= 0; index--) {
+    const change = changes[index]!
+    const key = cipherKey(change.project, change.cipher)
+    if (heads.has(key)) continue
+    if (canAffectProjectOperations(change)) heads.set(key, change)
+    else if (change.kind === 'addition') {
+      for (const item of change.items)
+        if (!item.before) addedSinceLastChange.add(item.after.id)
+    }
+  }
   return workspace.lines.map((line) => {
     const total = totals.get(line.id!) ?? {
       retained: 0,
@@ -223,7 +231,9 @@ export function projectConsequences(workspace: ProjectChangeWorkspace) {
         0,
         precise(surplus - Math.max(0, total.stock - total.rejected)),
       ),
-      change: heads.get(cipherKey(line.project, line.cipher)),
+      change: addedSinceLastChange.has(line.id!)
+        ? undefined
+        : heads.get(cipherKey(line.project, line.cipher)),
     }
   })
 }
@@ -361,6 +371,7 @@ export function prepareProjectChange<T extends ProjectChangeWorkspace>(
       project: input.project,
       cipher: input.cipher,
       kind: 'baseline',
+      capturesExisting: true,
       number: '',
       date: input.date,
       author: input.author,
@@ -391,20 +402,34 @@ export function prepareProjectChange<T extends ProjectChangeWorkspace>(
   const next = {
     ...workspace,
     projectChanges: changes,
-    lines: [
-      ...workspace.lines.filter((row) => !affectedIds.has(row.id)),
-      ...[...nextPositions.values()].map((position) => ({
-        ...positionLine(position),
-        ...(previousById.get(position.id) ?? {}),
-        ...position,
-        changeNumber:
-          input.kind === 'revision'
-            ? input.number
-            : previousById.get(position.id)?.changeNumber,
-      })),
-    ],
+    lines:
+      input.kind === 'addition'
+        ? [
+            ...workspace.lines.map((line) => {
+              const position = nextPositions.get(line.id!)
+              return position &&
+                position.plannedQuantity !== line.plannedQuantity
+                ? { ...line, plannedQuantity: position.plannedQuantity }
+                : line
+            }),
+            ...items
+              .filter((item) => !item.before)
+              .map((item) => positionLine(item.after)),
+          ]
+        : [
+            ...workspace.lines.filter((row) => !affectedIds.has(row.id)),
+            ...[...nextPositions.values()].map((position) => ({
+              ...positionLine(position),
+              ...(previousById.get(position.id) ?? {}),
+              ...position,
+              changeNumber:
+                input.kind === 'revision'
+                  ? input.number
+                  : previousById.get(position.id)?.changeNumber,
+            })),
+          ],
   }
-  if (input.kind !== 'baseline')
+  if (input.kind === 'revision' || input.kind === 'correction')
     next.materialRequests = reconcileProjectRequests(next, input.date)
   validateProjectChanges(next, workspace)
   return next
@@ -524,6 +549,19 @@ export function validateProjectChanges(
         !same(item.before, snapshots.get(after.id) ?? null)
       )
         fail('Исходная позиция изменилась. Обновите предпросмотр.')
+      if (
+        change.kind === 'addition' &&
+        (item.replacesLineId ||
+          after.plannedQuantity <= (item.before?.plannedQuantity ?? 0) ||
+          (item.before &&
+            !same(
+              { ...item.before, plannedQuantity: after.plannedQuantity },
+              after,
+            )))
+      )
+        fail(
+          'Для добавления внесите новую позицию или увеличьте количество существующей. Для остальных правок выберите «Ошибка» или «ИЗМ».',
+        )
       if (!oldChanges.has(change.id) && previous) {
         if (change.kind === 'baseline' && (item.before || item.replacesLineId))
           fail('Исходный состав не может заменять существующую позицию.')
@@ -570,14 +608,14 @@ export function validateProjectChanges(
   for (const [id, snapshot] of snapshots) {
     const line = lines.get(id)
     if (!line || !same(projectPosition(line), snapshot))
-      fail('Измените проект через «Оформить ИЗМ» или «Исправить ошибку».')
+      fail('Сохраните правки через «Сохранить изменения» в проектной базе.')
   }
   for (const line of next.lines)
     if (
       heads.has(cipherKey(line.project, line.cipher)) &&
       !snapshots.has(line.id!)
     )
-      fail('Добавьте позицию через ИЗМ или исправление ошибки.')
+      fail('Добавьте позицию через «Сохранить изменения» в проектной базе.')
   if (previous)
     for (const id of newChangedIds) {
       const old = oldLines.get(id)
@@ -636,6 +674,7 @@ export function validateProjectChanges(
     const change = changesById.get(transfer.projectChangeId)
     if (
       !change ||
+      !canAffectProjectOperations(change) ||
       change.project !== from.project ||
       change.cipher !== from.cipher ||
       transfer.date < change.date
@@ -759,7 +798,8 @@ export function validateProjectChanges(
         !line ||
         entry.date < basis.date ||
         (entry.basisKind === 'project-change'
-          ? (basis as ProjectChange).cipher !== line.cipher ||
+          ? !canAffectProjectOperations(basis as ProjectChange) ||
+            (basis as ProjectChange).cipher !== line.cipher ||
             (basis as ProjectChange).project !== line.project
           : (basis as StockTransfer).toProjectLineId !== line.id)
       )
@@ -829,6 +869,7 @@ export function validateProjectChanges(
       )
       if (
         !change ||
+        !canAffectProjectOperations(change) ||
         !line ||
         change.project !== line.project ||
         change.cipher !== line.cipher ||

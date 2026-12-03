@@ -9,7 +9,6 @@ import { Input } from '#/components/ui/input'
 import { localToday } from './quality-workflow'
 import {
   currentChangeNumber,
-  latestProjectChange,
   prepareStockTransfer,
   projectConsequences,
 } from './project-changes'
@@ -109,7 +108,8 @@ export function ProjectChangesPanel({
                               .reverse()
                               .find(
                                 (entry) =>
-                                  entry.kind !== 'baseline' &&
+                                  (entry.kind === 'revision' ||
+                                    entry.kind === 'correction') &&
                                   entry.items.some(
                                     (item) => item.after.id === row.line.id,
                                   ),
@@ -482,11 +482,13 @@ function TransferDialog({
           variant="outline"
           onClick={() => {
             try {
-              const change = latestProjectChange(
-                baseline.projectChanges,
-                from.project,
-                from.cipher,
-              )!
+              const change = consequences.find(
+                (row) => row.line.id === lineId,
+              )?.change
+              if (!change)
+                throw new Error(
+                  'Для переноса требуется основание изменения проекта.',
+                )
               const next = prepareStockTransfer(baseline, {
                 receiptId,
                 fromProjectLineId: lineId,
@@ -573,7 +575,9 @@ function HistoryEntry({ change }: { change: ProjectChange }) {
           ? 'Исходный состав'
           : change.kind === 'revision'
             ? `ИЗМ ${change.number}`
-            : 'Исправление ошибки'}{' '}
+            : change.kind === 'addition'
+              ? 'Добавление'
+              : 'Исправление ошибки'}{' '}
         · {formatCalendarDate(change.date)} · {change.author}
       </summary>
       {open && (

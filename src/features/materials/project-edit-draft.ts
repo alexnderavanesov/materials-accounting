@@ -40,7 +40,7 @@ export function projectEditMetadataErrors(
   return {
     kind:
       changedScopes.length && (!metadata.kind || metadata.kind === 'baseline')
-        ? 'Выберите «Ошибка» или «ИЗМ».'
+        ? 'Выберите причину изменения.'
         : '',
     date:
       /^\d{4}-\d{2}-\d{2}$/.test(metadata.date) &&
@@ -48,7 +48,9 @@ export function projectEditMetadataErrors(
         ? ''
         : 'Укажите корректную дату.',
     reason:
-      !changedScopes.length || metadata.reason.trim()
+      !changedScopes.length ||
+      metadata.kind === 'addition' ||
+      metadata.reason.trim()
         ? ''
         : metadata.kind === 'correction'
           ? 'Укажите причину исправления.'
@@ -260,7 +262,9 @@ export function prepareProjectDraft(
       reason:
         kind === 'baseline'
           ? 'Первичная загрузка проектной базы'
-          : metadata.reason,
+          : kind === 'addition'
+            ? 'Дополнение проектной базы'
+            : metadata.reason,
       author: metadata.author,
       positions: [...positions.values()],
       replacements,

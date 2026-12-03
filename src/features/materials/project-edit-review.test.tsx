@@ -21,7 +21,9 @@ function fixture(): ProjectEditDraft {
   }
 }
 function mount(draft = fixture()) {
-  const onApply = vi.fn(async () => {}),
+  const onApply = vi.fn<
+      React.ComponentProps<typeof ProjectEditReview>['onApply']
+    >(async () => {}),
     onRefresh = vi.fn()
   const result = render(
     <ProjectEditReview
@@ -80,6 +82,24 @@ describe('compact project edit review', () => {
     expect(f.onApply.mock.calls[0]?.length).toBe(2)
   })
 
+  it('saves an addition in one step and retries the same prepared change on failure', async () => {
+    const f = mount()
+    f.onApply.mockRejectedValueOnce(new Error('Ошибка сохранения'))
+    fireEvent.click(screen.getByRole('radio', { name: 'Добавление' }))
+    expect(screen.queryByLabelText('Основание / причина')).toBeNull()
+    const save = screen.getByRole('button', { name: 'Сохранить добавление' })
+    fireEvent.click(save)
+    await screen.findByRole('alert')
+    expect(
+      screen.queryByRole('region', { name: 'Последствия изменений' }),
+    ).toBeNull()
+    fireEvent.click(save)
+    await waitFor(() => expect(f.onApply).toHaveBeenCalledTimes(2))
+    const [first, second] = f.onApply.mock.calls
+    expect(second![0]).toBe(first![0])
+    expect(first![0].projectChanges?.at(-1)?.kind).toBe('addition')
+  })
+
   it('shows a quantity-only edit with one material name and two table columns', () => {
     const f = mount()
     const table = screen.getByRole('table', {
@@ -112,7 +132,7 @@ describe('compact project edit review', () => {
     draft.lines.push({ ...draft.lines[0]!, id: 'second', cipher: 'ТКМ6' })
     mount(draft)
     preview()
-    expect(screen.getByText('Выберите «Ошибка» или «ИЗМ».')).toBeTruthy()
+    expect(screen.getByText('Выберите причину изменения.')).toBeTruthy()
     revision()
     reason()
     changeField(screen.getByLabelText('Дата'), { target: { value: '' } })
