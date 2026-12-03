@@ -2686,6 +2686,60 @@ describe('cipher reference removal', () => {
   })
 })
 
+it('keeps every filled material under the shared APP when the type filter changes', async () => {
+  const workspace = conversionWorkspace()
+  for (const name of ['Бета', 'Гамма', 'Дельта', 'Эпсилон', 'Дзета']) {
+    const id = `line-${name}`
+    workspace.lines.push({
+      ...workspace.lines[0],
+      id,
+      projectMaterialName: name,
+      materialType: 'Оборудование',
+    })
+    workspace.materialRequests.push({
+      ...workspace.materialRequests[0],
+      id: `request-${id}`,
+      projectLineId: id,
+      projectMaterialName: name,
+    })
+  }
+  mount(workspace)
+  const dialog = await openReceipt()
+  const form = within(dialog)
+  changeField(form.getByLabelText('Номер АПП'), { target: { value: '6146' } })
+  changeField(form.getByLabelText('Поступило: Альфа, м'), {
+    target: { value: '2' },
+  })
+  fireEvent.click(form.getByRole('button', { name: 'Назад' }))
+  changeField(form.getByRole('combobox', { name: 'Тип материала' }), {
+    target: { value: 'Оборудование' },
+  })
+  fireEvent.click(form.getByRole('button', { name: 'Далее' }))
+  expect(form.queryByLabelText('Поступило: Альфа, м')).toBeNull()
+  changeField(form.getByLabelText('Поступило: Бета, м'), {
+    target: { value: '3' },
+  })
+  fireEvent.click(form.getByRole('button', { name: 'Далее' }))
+  expect(form.getAllByText(/Получение .*АПП №6146/)).toHaveLength(2)
+  fireEvent.click(form.getByRole('button', { name: 'Сохранить получение' }))
+  await waitFor(() => expect(saveProjectWorkspaceSnapshot).toHaveBeenCalled())
+  const registry = buildDocumentRegistry(lastSaved())
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      ...registry,
+      workspaceRevision: 'saved',
+      manifest: { revision: 'files', files: [], documents: [] },
+    }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Документы' }))
+  const first = await screen.findByRole('button', { name: 'АПП: Альфа' })
+  const second = screen.getByRole('button', { name: 'АПП: Бета' })
+  expect(first.textContent).toBe(second.textContent)
+  expect(first.textContent).toContain('АПП №6146')
+  expect(screen.getAllByRole('button', { name: /^АПП: / })).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: /^Заявки: / })).toHaveLength(6)
+})
+
 it('inherits common receipt details, preserves individual overrides and saves collapsed extra fields', async () => {
   const workspace = conversionWorkspace()
   workspace.lines.push(base().lines[1]!)

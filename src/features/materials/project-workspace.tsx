@@ -8827,10 +8827,13 @@ function ReceiptModal({
         (request) => request.id === editingReceipt.entries[0]?.requestId,
       )
       setRequestNumber(firstRequest?.number ?? '')
+      const materialTypes = unique(
+        editingReceipt.entries.map((entry) =>
+          getRequestLineMaterialType(lineById.get(entry.projectLineId)),
+        ),
+      )
       setReceiptMaterialTypeFilter(
-        firstRequest
-          ? getRequestLineMaterialType(lineById.get(firstRequest.projectLineId))
-          : '',
+        materialTypes.length === 1 ? materialTypes[0]! : '',
       )
       setDrafts(
         Object.fromEntries(
@@ -8872,12 +8875,12 @@ function ReceiptModal({
     requests,
   ])
 
-  const selectedRequests = requests.filter(
-    (request) =>
-      (!requestNumber || request.number === requestNumber) &&
-      (!receiptMaterialTypeFilter ||
-        getRequestLineMaterialType(lineById.get(request.projectLineId)) ===
-          receiptMaterialTypeFilter),
+  const selectedRequests = useMemo(
+    () =>
+      requestNumber
+        ? requests.filter((request) => request.number === requestNumber)
+        : requests,
+    [requestNumber, requests],
   )
   const receiptMaterialTypeOptions = useMemo(
     () =>
@@ -8937,24 +8940,26 @@ function ReceiptModal({
       return items
     }
 
-    const sourceRequests =
-      requestNumber || receiptMaterialTypeFilter ? selectedRequests : requests
-
-    return sourceRequests
+    return selectedRequests
       .filter((request) => getReceiptRequestRest(request, receiptByRequest) > 0)
       .map((request) => ({
         key: request.id,
         request,
         receipt: null,
       }))
-  }, [
-    editingReceipt,
-    receiptByRequest,
-    receiptMaterialTypeFilter,
-    requestNumber,
-    requests,
-    selectedRequests,
-  ])
+  }, [editingReceipt, receiptByRequest, requests, selectedRequests])
+  const receiptItemsByType = useMemo(
+    () =>
+      receiptMaterialTypeFilter
+        ? receiptWorkItems.filter(
+            ({ request }) =>
+              getRequestLineMaterialType(
+                lineById.get(request.projectLineId),
+              ) === receiptMaterialTypeFilter,
+          )
+        : receiptWorkItems,
+    [receiptMaterialTypeFilter, receiptWorkItems, lineById],
+  )
   const searchedReceiptWorkItems = useMemo(() => {
     if (
       globalReceiptSearchMode &&
@@ -8965,10 +8970,10 @@ function ReceiptModal({
     }
 
     if (receiptSearch.trim().length === 0) {
-      return receiptWorkItems
+      return receiptItemsByType
     }
 
-    return receiptWorkItems.filter((item) =>
+    return receiptItemsByType.filter((item) =>
       receiptWorkItemMatchesSearch(item, receiptSearch, lineById),
     )
   }, [
@@ -8976,7 +8981,7 @@ function ReceiptModal({
     lineById,
     receiptMaterialTypeFilter,
     receiptSearch,
-    receiptWorkItems,
+    receiptItemsByType,
   ])
   const filledReceiptRowsCount = receiptWorkItems.filter(
     ({ key }) => parsePositiveNumber(drafts[key]?.quantity ?? '') > 0,
@@ -9064,9 +9069,7 @@ function ReceiptModal({
   const hiddenReceiptWorkItemCount =
     filteredReceiptWorkItems.length - visibleReceiptWorkItems.length
   const receiptTemplateWorkItems = filteredReceiptWorkItems
-  const hasRows = Object.values(drafts).some(
-    (draft) => parsePositiveNumber(draft.quantity) > 0,
-  )
+  const hasRows = filledReceiptRowsCount > 0
   function getReceiptConversion(
     request: MaterialRequestEntry,
     receipt?: MaterialReceiptEntry | null,
@@ -9281,7 +9284,7 @@ function ReceiptModal({
     rows: Array<MaterialReceiptImportRowInput>,
   ): MaterialReceiptImportDraft {
     const requestById = new Map(
-      receiptWorkItems.map((item) => [item.request.id, item]),
+      receiptItemsByType.map((item) => [item.request.id, item]),
     )
     const rowsDraft = rows.map((row): MaterialReceiptImportDraftRow => {
       const errors: Array<string> = []

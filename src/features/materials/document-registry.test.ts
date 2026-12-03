@@ -178,6 +178,61 @@ describe('material document registry', () => {
       registry.documents.find((doc) => doc.kind === 'app')!.materialIds,
     ).toHaveLength(2)
   })
+  it.each([true, false])(
+    'links the APP original to each received batch even with outdated scan links (catalog entry: %s)',
+    (hasCatalogEntry) => {
+      const workspace = documentRegistryFixture()
+      workspace.lines[0]!.orderCode = 'B75260'
+      workspace.lines[1]!.orderCode = 'B2060'
+      workspace.lines.push({
+        ...workspace.lines[0],
+        id: 'pending',
+        orderCode: 'B2040',
+      })
+      for (const request of workspace.materialRequests)
+        request.number = 'Заявка 0390'
+      workspace.materialRequests.push({
+        ...workspace.materialRequests[0],
+        id: 'request-pending',
+        projectLineId: 'pending',
+      })
+      if (!hasCatalogEntry)
+        workspace.qualityWorkflow.receiptDocuments =
+          workspace.qualityWorkflow.receiptDocuments!.filter(
+            (doc) => doc.kind !== 'app',
+          )
+      const id = JSON.stringify(['receipt-document', 'app'])
+      const registry = buildDocumentRegistry(workspace, [
+        {
+          id,
+          kind: 'app',
+          label: 'АПП №1',
+          date: '',
+          lineIds: ['line', 'pending'],
+        },
+      ])
+      const linked = registry.materials.filter((row) =>
+        row.documentIds.includes(id),
+      )
+      expect(linked.map((row) => row.orderCode)).toEqual(['B75260', 'B2060'])
+      expect(
+        registry.documents.find((doc) => doc.id === id)?.materialIds,
+      ).toEqual(linked.map((row) => row.id))
+    },
+  )
+  it('uses each receipt’s recorded project line when an older request points to a different batch', () => {
+    const workspace = documentRegistryFixture()
+    workspace.lines[0]!.orderCode = 'B75260'
+    workspace.lines[1]!.orderCode = 'B2060'
+    workspace.materialRequests[1]!.projectLineId = 'line'
+    const registry = buildDocumentRegistry(workspace)
+    const app = registry.documents.find((doc) => doc.kind === 'app')!
+    expect(
+      registry.materials
+        .filter((row) => row.documentIds.includes(app.id))
+        .map((row) => row.orderCode),
+    ).toEqual(['B75260', 'B2060'])
+  })
   it('does not guess whether a bare number is a passport or certificate', () => {
     expect(qualityDocumentCategory('221')).toBe('quality')
     expect(qualityDocumentCategory('Паспорт / сертификат')).toBe('quality')

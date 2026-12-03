@@ -3,11 +3,7 @@ import type { WorkspaceSearch } from './workspace-navigation'
 import type { SiteReturn } from './material-issues'
 import { getMaterialGroupKey, getProjectLineId } from './project-material-data'
 import { documentNumberLabel } from './document-number'
-import {
-  documentsForReceipt,
-  indexReceiptDocuments,
-  receiptDocumentLabel,
-} from './receipt-documents'
+import { receiptDocumentLabel } from './receipt-documents'
 import { normalizeOperationSearch } from './operation-list-view'
 import {
   receiptQualityDocument,
@@ -210,20 +206,27 @@ export function buildDocumentRegistry(
       doc.number.trim().toLocaleLowerCase('ru'),
       doc.date,
     )
-  const receiptDocs = new Map(
-    workspace.qualityWorkflow?.receiptDocuments?.map((doc) => [doc.id, doc]),
-  )
+  // An older snapshot can retain the original and its receipt references in separate stores.
+  const appOriginals = new Map<
+    string,
+    Pick<RegistryDocument, 'label' | 'date'>
+  >()
+  for (const doc of manual)
+    if (doc.kind === 'app') appOriginals.set(doc.id, doc)
   // M-15 composition may be entered before receipts; its scan uses the same stable ID.
   const composedM15 = new Map(
     workspace.m15Reconciliations?.map((value) => [value.id, value]),
   )
-  for (const doc of receiptDocs.values()) {
-    if (doc.kind === 'm15')
+  for (const doc of workspace.qualityWorkflow?.receiptDocuments ?? []) {
+    const id = key('receipt-document', doc.id)
+    const label = receiptDocumentLabel(doc)
+    if (doc.kind === 'app') appOriginals.set(id, { label, date: doc.date })
+    else
       add(
         {
-          id: key('receipt-document', doc.id),
+          id,
           kind: doc.kind,
-          label: receiptDocumentLabel(doc),
+          label,
           date: doc.date,
           receiptDocumentId: doc.id,
           operation: { section: 'm15', focus: doc.id },
@@ -235,16 +238,13 @@ export function buildDocumentRegistry(
         ),
       )
   }
-  const linkedWorkflow = workspace.qualityWorkflow && {
-    ...workspace.qualityWorkflow,
-    m15Reconciliations: workspace.m15Reconciliations,
-  }
-  const documentIndex = indexReceiptDocuments(linkedWorkflow)
   for (const receipt of workspace.materialReceipts) {
+    const lineId = text(receipt, 'projectLineId')
     const row =
+      byLine.get(lineId) ??
       requests.get(text(receipt, 'requestId')) ??
       materialFor(
-        text(receipt, 'projectLineId'),
+        lineId,
         text(receipt, 'actualName'),
         text(receipt, 'projectUnit'),
       )
@@ -267,30 +267,22 @@ export function buildDocumentRegistry(
       if (existing) existing.replacement ||= replacement
       else names.set(normalized, { name: actualName, replacement })
     }
-    for (const doc of documentsForReceipt(
-      {
-        id: String(receipt.id),
-        appDocumentId: text(receipt, 'appDocumentId'),
-        m15DocumentId: text(receipt, 'm15DocumentId'),
-      },
-      linkedWorkflow,
-      documentIndex,
-    )) {
+    const appDocumentId = text(receipt, 'appDocumentId')
+    const id = key('receipt-document', appDocumentId)
+    const app = appOriginals.get(id)
+    if (app) {
       add(
         {
-          id: key('receipt-document', doc.id),
-          kind: doc.kind,
-          label: receiptDocumentLabel(doc),
-          date: doc.date,
-          receiptDocumentId: doc.id,
-          operation:
-            doc.kind === 'm15'
-              ? { section: 'm15', focus: doc.id }
-              : {
-                  section: 'operations',
-                  tab: 'receipts',
-                  focus: String(receipt.id),
-                },
+          id,
+          kind: 'app',
+          label: app.label,
+          date: app.date,
+          receiptDocumentId: appDocumentId,
+          operation: {
+            section: 'operations',
+            tab: 'receipts',
+            focus: receiptId,
+          },
         },
         [row],
       )
@@ -437,6 +429,8 @@ export function buildDocumentRegistry(
       )
   }
   for (const doc of manual) {
+    // For a recorded delivery the receipt lines determine exactly which materials were received.
+    if (doc.kind === 'app' && documents.has(doc.id)) continue
     add(
       { id: doc.id, kind: doc.kind, label: doc.label, date: doc.date },
       // Originals outlive their source operations and project positions.
