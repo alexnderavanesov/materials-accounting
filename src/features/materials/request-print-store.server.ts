@@ -39,7 +39,7 @@ export function builtinPrintTemplate() {
       fileName: 'Шаблон заявки.xlsx',
       base64: bytes.toString('base64'),
       config: defaultPrintConfig,
-      revision: 'builtin-v3',
+      revision: 'builtin-v4',
       sheet: describePrintSheet(await readPrintWorkbook(bytes)),
     }
   })())

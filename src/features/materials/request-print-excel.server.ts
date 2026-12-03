@@ -23,6 +23,9 @@ type PictureRange = {
   editAs?: string
 }
 
+const requestFooterMargin = 0.25
+const requestFooterSpace = 0.3
+
 export function copyPrintImageRange(
   image: ExcelJS.ImageRange,
   move: (row: number) => number,
@@ -65,9 +68,9 @@ export async function createDefaultPrintWorkbook() {
         left: 0.433,
         right: 0.1,
         top: 0.1,
-        bottom: 0.2,
+        bottom: requestFooterMargin + requestFooterSpace,
         header: 0,
-        footer: 0.1,
+        footer: requestFooterMargin,
       },
     },
     headerFooter: { oddFooter: 'Страница &P из &N' },
@@ -523,7 +526,8 @@ export async function fillPrintWorkbook(
     const id = book.addImage(source.getImage(Number(image.imageId)))
     sheet.addImage(id, copyPrintImageRange(image.range, move))
   }
-  for (const rowBreak of original.model.rowBreaks)
+  const rowBreaks = original.model.rowBreaks
+  for (const rowBreak of rowBreaks)
     sheet
       .getRow(move(rowBreak.id))
       .addPageBreak((rowBreak.min || 0) + 1, rowBreak.max + 1)
@@ -562,5 +566,102 @@ export async function fillPrintWorkbook(
   })
   const area = cellRange(config.printArea)
   sheet.pageSetup.printArea = `${columnName(area.left)}${area.top}:${columnName(area.right)}${area.bottom + offset}`
+  const margins = sheet.pageSetup.margins
+  if (
+    margins &&
+    (sheet.headerFooter.oddFooter ||
+      sheet.headerFooter.evenFooter ||
+      sheet.headerFooter.firstFooter)
+  ) {
+    margins.footer = Math.max(margins.footer, requestFooterMargin)
+    margins.bottom = Math.max(
+      margins.bottom,
+      margins.footer + requestFooterSpace,
+    )
+  }
+  keepRequestSignaturesTogether(
+    sheet,
+    config,
+    area,
+    offset,
+    rowBreaks.map((br) => move(br.id)),
+  )
   return Buffer.from(await book.xlsx.writeBuffer())
+}
+
+function keepRequestSignaturesTogether(
+  sheet: ExcelJS.Worksheet,
+  config: PrintConfig,
+  area: ReturnType<typeof cellRange>,
+  offset: number,
+  breaks: number[],
+) {
+  const setup = sheet.pageSetup
+  const margins = setup.margins
+  // Keep the signature rows in the approved A4 request form with the end of the table.
+  // Uploaded forms can define their own paper size, breaks or signature placement.
+  if (
+    !margins ||
+    setup.paperSize !== 9 ||
+    !config.fields.requester ||
+    cellPosition(config.fields.requester).row <= config.repeatRow
+  )
+    return
+
+  const portrait = setup.orientation !== 'landscape'
+  const pageWidth = ((portrait ? 210 : 297) * 72) / 25.4
+  const pageHeight = ((portrait ? 297 : 210) * 72) / 25.4
+  let width = 0
+  for (let col = area.left; col <= area.right; col++) {
+    const column = sheet.getColumn(col)
+    if (!column.hidden) width += column.width ?? 8.43
+  }
+  // A standard Excel column unit is seven pixels at 96 dpi. Row heights are points.
+  const scale = Math.min(
+    1,
+    (pageWidth - (margins.left + margins.right) * 72) / ((width * 7 * 72) / 96),
+  )
+  if (scale <= 0) return
+  const capacity = (pageHeight - (margins.top + margins.bottom) * 72) / scale
+  const height = (first: number, last: number) => {
+    let total = 0
+    for (let n = first; n <= last; n++) {
+      const row = sheet.getRow(n)
+      if (!row.hidden)
+        total += row.height || sheet.properties.defaultRowHeight || 15
+    }
+    return total
+  }
+  const [headerStart, headerEnd] = config.headerRows.split(':').map(Number)
+  const repeated = headerStart && headerEnd ? height(headerStart, headerEnd) : 0
+  const lastMaterial = config.repeatRow + offset
+  const end = area.bottom + offset
+  const previousBreak = breaks.reduce(
+    (last, row) => (row < end ? Math.max(last, row) : last),
+    area.top - 1,
+  )
+  if (previousBreak >= lastMaterial) return
+  const total =
+    height(previousBreak + 1, end) + (previousBreak >= area.top ? repeated : 0)
+  if (total <= capacity) return
+
+  // Pack the end of the table backwards from the signatures. One break leaves
+  // Calc free to paginate earlier pages and keeps short two-page forms balanced.
+  const target = Math.min(capacity, (total + repeated) / 2)
+  let first = lastMaterial
+  const signatures = repeated + height(lastMaterial + 1, end)
+  if (signatures >= capacity) return
+  let used = signatures + height(first, first)
+  const firstMaterial = Math.max(config.repeatRow, previousBreak + 1)
+  if (used > capacity || first === firstMaterial) {
+    sheet.getRow(lastMaterial).addPageBreak()
+    return
+  }
+  while (first > firstMaterial + 1) {
+    const next = height(first - 1, first - 1)
+    if (used + next > target) break
+    used += next
+    first--
+  }
+  sheet.getRow(first - 1).addPageBreak()
 }

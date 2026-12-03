@@ -207,6 +207,23 @@ describe('Excel print template', () => {
         await convertRequestPdf(bytes),
       )
   })
+  it('keeps a template’s own signature page break and larger footer margins', async () => {
+    const source = await workbook(await createDefaultPrintWorkbook())
+    const sheet = source.worksheets[0]!
+    Object.assign(sheet.pageSetup.margins!, { bottom: 1, footer: 0.5 })
+    sheet.getRow(9).addPageBreak()
+    const rows = Array.from({ length: 37 }, () => samplePrintData.rows[0]!)
+    const result = await readPrintWorkbook(
+      await fillPrintWorkbook(
+        Buffer.from(await source.xlsx.writeBuffer()),
+        defaultPrintConfig,
+        { ...samplePrintData, rows },
+      ),
+    )
+    const printed = result.worksheets[0]!
+    expect(printed.pageSetup.margins).toMatchObject({ bottom: 1, footer: 0.5 })
+    expect(printed.model.rowBreaks.map((br) => br.id)).toEqual([45])
+  })
   it('keeps one-row requests and moves mappings and PNG anchors below a growing table', async () => {
     const source = await workbook(await createDefaultPrintWorkbook()),
       sheet = source.worksheets[0]!
@@ -641,6 +658,75 @@ describe('waiting for saved request data', () => {
 })
 
 describe('PDF converter', () => {
+  it('keeps all five signatures with the last materials and leaves room for the page count in an older request template', async () => {
+    const template = await workbook(await createDefaultPrintWorkbook())
+    Object.assign(template.worksheets[0]!.pageSetup.margins!, {
+      bottom: 0.2,
+      footer: 0.1,
+    })
+    const rows = Array.from({ length: 37 }, (_, i) => ({
+      ...samplePrintData.rows[0]!,
+      index: i + 1,
+      name:
+        i % 3 === 0
+          ? 'Труба стальная электросварная прямошовная 325х6 сталь 20 ГОСТ 10704-91 технические требования ГОСТ 10705-80 группа поставки В Сталь 20'
+          : 'Труба бесшовная горячедеформированная 325х5 сталь 08Х18Н10Т гарантия гидроиспытания',
+      orderCode: `B${80001 + i}`,
+      note:
+        i % 3
+          ? Array(i % 6 === 1 ? 5 : 4)
+              .fill('Проверить маркировку.')
+              .join('\n')
+          : '',
+    }))
+    const excel = await fillPrintWorkbook(
+      Buffer.from(await template.xlsx.writeBuffer()),
+      defaultPrintConfig,
+      { ...samplePrintData, rows },
+    )
+    const pdf = await convertRequestPdf(excel, {
+      executable: join(await directory(), 'missing-soffice'),
+    })
+    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const document = await getDocument({
+      data: Uint8Array.from(pdf),
+      isEvalSupported: false,
+    }).promise
+    try {
+      expect(document.numPages).toBeGreaterThan(1)
+      const batches: string[] = []
+      for (let n = 1; n <= document.numPages; n++) {
+        const page = await document.getPage(n)
+        const items = (await page.getTextContent()).items.filter(
+          (item) => 'str' in item,
+        )
+        const content = items.map((item) => item.str).join(' ')
+        const pageBatches = content.match(/B8\d{4}/g) ?? []
+        expect(pageBatches.length).toBeGreaterThan(0)
+        batches.push(...pageBatches)
+        const footer = items.find(
+          (item) => item.str === `Страница ${n} из ${document.numPages}`,
+        )
+        expect(footer?.transform[5]).toBeGreaterThan(15)
+        expect(
+          content.match(/Заявитель:|Проверил:|Согласовано:|Принял:/g) ?? [],
+        ).toEqual(
+          n === document.numPages
+            ? [
+                'Заявитель:',
+                'Проверил:',
+                'Согласовано:',
+                'Согласовано:',
+                'Принял:',
+              ]
+            : [],
+        )
+      }
+      expect(batches).toEqual(rows.map((row) => row.orderCode))
+    } finally {
+      await document.destroy()
+    }
+  }, 45000)
   it('returns a downloadable PDF and Excel for a saved request without system LibreOffice', async () => {
     const dir = await directory()
     const workspace = createWorkspaceStore(dir)
