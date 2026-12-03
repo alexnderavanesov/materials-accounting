@@ -6,10 +6,12 @@ import {
 } from './quality-print-data'
 import {
   defaultQualityPrintConfig,
+  mappedTemplateKinds,
   qualityPrintConfigSchema,
 } from './quality-print'
 import {
   builtinQualityTemplate,
+  m11TemplateStore,
   qualityTemplateStores,
 } from './quality-print-store.server'
 import { decodeTemplate, PrintError } from './request-print-store.server'
@@ -23,13 +25,14 @@ import {
 } from './request-print-excel.server'
 import { convertRequestPdf } from './request-print-pdf.server'
 import { projectWorkspaceStore } from './workspace-snapshot.server'
+import { defaultM11Config, sampleM11Data } from './m11-template'
 import { maxTemplateBytes } from './request-print'
 
 const payload = z
   .object({
     action: z.enum(['inspect', 'preview', 'save', 'print']),
     format: z.enum(['pdf', 'xlsx', 'bundle']).optional(),
-    kind: z.enum(['zni', 'avk']),
+    kind: z.enum(mappedTemplateKinds),
     base64: z
       .string()
       .max(Math.ceil(maxTemplateBytes / 3) * 4)
@@ -75,7 +78,9 @@ export function createQualityPrintHandler(
     workspace: projectWorkspaceStore,
     convert: convertRequestPdf,
   },
+  m11Store = m11TemplateStore,
 ) {
+  const stores = { ...deps.templates, m11: m11Store }
   let queue = Promise.resolve(),
     pending = 0
   async function convert(bytes: Buffer) {
@@ -97,17 +102,19 @@ export function createQualityPrintHandler(
     try {
       if (request.method === 'GET') {
         const url = new URL(request.url),
-          kind = z.enum(['zni', 'avk']).parse(url.searchParams.get('kind'))
+          kind = z.enum(mappedTemplateKinds).parse(url.searchParams.get('kind'))
         return Response.json(
           url.searchParams.get('sample') === '1'
             ? await builtinQualityTemplate(kind)
-            : await deps.templates[kind].load(),
+            : await stores[kind].load(),
           { headers: { 'Cache-Control': 'no-store' } },
         )
       }
       const body = await readBody(request)
       let pdf: Buffer
       if (body.action === 'print') {
+        if (body.kind === 'm11')
+          throw new PrintError('Откройте печать М-11 из выдачи.')
         if (
           !body.workspaceRevision ||
           !body.templateRevision ||
@@ -117,7 +124,7 @@ export function createQualityPrintHandler(
           throw new PrintError('Сначала сохраните документ и укажите ревизию.')
         const [saved, template] = await Promise.all([
           deps.workspace.load(),
-          deps.templates[body.kind].load(),
+          stores[body.kind].load(),
         ])
         if (!saved.workspace || saved.revision !== body.workspaceRevision)
           throw new PrintError(
@@ -151,11 +158,13 @@ export function createQualityPrintHandler(
           return Response.json({
             sheet: describePrintSheet(book),
             config: {
-              ...defaultQualityPrintConfig(body.kind),
+              ...(body.kind === 'm11'
+                ? defaultM11Config()
+                : defaultQualityPrintConfig(body.kind)),
               sheetName: book.worksheets[0]!.name,
             },
           })
-        const config = validateQualityPrintConfig(book, body.config)
+        const config = validateQualityPrintConfig(book, body.config, body.kind)
         if (body.action === 'save') {
           if (
             !body.fileName?.toLowerCase().endsWith('.xlsx') ||
@@ -163,14 +172,19 @@ export function createQualityPrintHandler(
           )
             throw new PrintError('Укажите имя .xlsx и ревизию шаблона.')
           return Response.json(
-            await deps.templates[body.kind].save(
+            await stores[body.kind].save(
               { base64: body.base64, fileName: body.fileName, config },
               body.expectedRevision,
             ),
           )
         }
         pdf = await convert(
-          await fillQualityPrintWorkbook(bytes, config, sampleQualityPrintData),
+          await fillQualityPrintWorkbook(
+            bytes,
+            config,
+            body.kind === 'm11' ? sampleM11Data : sampleQualityPrintData,
+            body.kind,
+          ),
         )
       }
       return new Response(new Uint8Array(pdf), {

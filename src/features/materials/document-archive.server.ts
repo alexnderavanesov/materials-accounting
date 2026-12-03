@@ -14,8 +14,12 @@ import {
   PrintError,
   requestPrintTemplateStore,
 } from './request-print-store.server'
-import { qualityTemplateStores } from './quality-print-store.server'
+import {
+  qualityTemplateStores,
+  m11TemplateStore,
+} from './quality-print-store.server'
 import { buildRequestPrintData } from './request-print-data'
+import { buildM11Data, m11Workbook } from './m11-print.server'
 import { buildQualityPrintData } from './quality-print-data'
 import { fillPrintWorkbook } from './request-print-excel.server'
 import { fillQualityPrintWorkbook } from './quality-print-excel.server'
@@ -25,18 +29,25 @@ import { safeDocumentFilename } from './document-files.server'
 export async function createDocumentRenderer(
   workspace: WorkspaceSnapshot,
   targets: DocumentTarget[],
+  m11Store = m11TemplateStore,
 ) {
   const kinds = new Set(targets.map((target) => target.kind))
   const failure = (error: unknown) =>
     error instanceof Error ? error : new Error('Не удалось прочитать шаблон.')
-  const [request, zni, avk] = await Promise.all([
+  const [request, zni, avk, m11] = await Promise.all([
     kinds.has('request')
       ? requestPrintTemplateStore.load().catch(failure)
       : null,
     kinds.has('zni') ? qualityTemplateStores.zni.load().catch(failure) : null,
     kinds.has('avk') ? qualityTemplateStores.avk.load().catch(failure) : null,
+    kinds.has('issue') ? m11Store.load().catch(failure) : null,
   ])
   return async (target: DocumentTarget) => {
+    if (target.kind === 'issue') {
+      if (m11 instanceof Error) throw m11
+      if (!m11) throw new PrintError('Шаблон М-11 не найден.', 404)
+      return m11Workbook(buildM11Data(workspace, target.entryId), m11)
+    }
     if (target.kind === 'request' && request) {
       if (request instanceof Error) throw request
       return fillPrintWorkbook(

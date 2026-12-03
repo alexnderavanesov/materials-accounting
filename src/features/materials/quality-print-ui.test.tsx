@@ -138,3 +138,28 @@ it('keeps custom mappings when reuploading a restyled workbook, without saving u
     config: { fields: { number: ['A4'] } },
   })
 })
+
+it('opens one M-11 editor with the issued-unit headings and both quantity fields', async () => {
+  const { defaultM11Config } = await import('./m11-template')
+  fetchMock.mockResolvedValue(
+    Response.json({
+      ...makeTemplate('zni'),
+      config: defaultM11Config(),
+      fileName: 'Бланк М-11.xlsx',
+    }),
+  )
+  render(<QualityPrintSettings kind="m11" />)
+  expect(
+    await screen.findByRole('heading', { name: '1. Бланк М-11' }),
+  ).toBeTruthy()
+  expect(
+    await screen.findByLabelText('Вставить: Единицы измерения выдачи'),
+  ).toBeTruthy()
+  expect(fetchMock.mock.calls[0]![0]).toBe('/api/quality-print?kind=m11')
+  fireEvent.click(screen.getByRole('button', { name: 'Таблица материалов' }))
+  expect(screen.getByLabelText('Вставить: Затребовано')).toBeTruthy()
+  expect(screen.getByLabelText('Вставить: Отпущено')).toBeTruthy()
+  expect(
+    screen.queryByRole('button', { name: 'Документы качества' }),
+  ).toBeNull()
+})

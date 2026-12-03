@@ -27,7 +27,7 @@ const settingsTabs = [
   'alloys',
   'guide',
 ] as const
-const templates = ['request', 'zni', 'avk'] as const
+const templates = ['request', 'zni', 'avk', 'm11'] as const
 
 export type WorkspaceLocation = {
   section: (typeof sections)[number]

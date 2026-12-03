@@ -29,6 +29,7 @@ const requestFooterSpace = 0.3
 export function copyPrintImageRange(
   image: ExcelJS.ImageRange,
   move: (row: number) => number,
+  moveColumn = (column: number) => column,
 ): ExcelJS.ImageRange {
   const range = image as unknown as PictureRange
   // Fractional .col/.row getters clamp native EMU offsets; this can erase a logo's width.
@@ -40,7 +41,7 @@ export function copyPrintImageRange(
       nativeRowOff: number
     }
     return {
-      nativeCol: native.nativeCol,
+      nativeCol: moveColumn(native.nativeCol + 1) - 1,
       nativeColOff: native.nativeColOff,
       nativeRow: move(native.nativeRow + 1) - 1,
       nativeRowOff: native.nativeRowOff,
@@ -579,34 +580,32 @@ export async function fillPrintWorkbook(
       margins.footer + requestFooterSpace,
     )
   }
-  keepRequestSignaturesTogether(
-    sheet,
-    config,
-    area,
-    offset,
-    rowBreaks.map((br) => move(br.id)),
+  if (
+    config.fields.requester &&
+    cellPosition(config.fields.requester).row > config.repeatRow
   )
+    keepPrintSignaturesTogether(
+      sheet,
+      area,
+      config.repeatRow,
+      config.headerRows,
+      offset,
+      rowBreaks.map((br) => move(br.id)),
+    )
   return Buffer.from(await book.xlsx.writeBuffer())
 }
 
-function keepRequestSignaturesTogether(
+export function keepPrintSignaturesTogether(
   sheet: ExcelJS.Worksheet,
-  config: PrintConfig,
   area: ReturnType<typeof cellRange>,
+  repeatRow: number,
+  headerRows: string,
   offset: number,
   breaks: number[],
 ) {
   const setup = sheet.pageSetup
   const margins = setup.margins
-  // Keep the signature rows in the approved A4 request form with the end of the table.
-  // Uploaded forms can define their own paper size, breaks or signature placement.
-  if (
-    !margins ||
-    setup.paperSize !== 9 ||
-    !config.fields.requester ||
-    cellPosition(config.fields.requester).row <= config.repeatRow
-  )
-    return
+  if (!margins || setup.paperSize !== 9) return
 
   const portrait = setup.orientation !== 'landscape'
   const pageWidth = ((portrait ? 210 : 297) * 72) / 25.4
@@ -632,9 +631,9 @@ function keepRequestSignaturesTogether(
     }
     return total
   }
-  const [headerStart, headerEnd] = config.headerRows.split(':').map(Number)
+  const [headerStart, headerEnd] = headerRows.split(':').map(Number)
   const repeated = headerStart && headerEnd ? height(headerStart, headerEnd) : 0
-  const lastMaterial = config.repeatRow + offset
+  const lastMaterial = repeatRow + offset
   const end = area.bottom + offset
   const previousBreak = breaks.reduce(
     (last, row) => (row < end ? Math.max(last, row) : last),
@@ -652,7 +651,7 @@ function keepRequestSignaturesTogether(
   const signatures = repeated + height(lastMaterial + 1, end)
   if (signatures >= capacity) return
   let used = signatures + height(first, first)
-  const firstMaterial = Math.max(config.repeatRow, previousBreak + 1)
+  const firstMaterial = Math.max(repeatRow, previousBreak + 1)
   if (used > capacity || first === firstMaterial) {
     sheet.getRow(lastMaterial).addPageBreak()
     return

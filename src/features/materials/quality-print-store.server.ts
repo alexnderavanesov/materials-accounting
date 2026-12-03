@@ -6,9 +6,12 @@ import zniTemplate from './print-templates/zni.json'
 import avkTemplate from './print-templates/avk.json'
 import {
   defaultQualityPrintConfig,
+  mappedTemplateLabels,
   qualityPrintConfigSchema,
 } from './quality-print'
-import type { QualityPrintKind, QualityPrintTemplate } from './quality-print'
+import { createM11TemplateWorkbook } from './m11-template-excel.server'
+import { defaultM11Config } from './m11-template'
+import type { MappedTemplateKind, QualityPrintTemplate } from './quality-print'
 import { decodeTemplate, PrintError } from './request-print-store.server'
 import {
   describePrintSheet,
@@ -26,23 +29,27 @@ const schema = z
   .strict()
 const queues = new Map<string, Promise<unknown>>()
 export async function builtinQualityTemplate(
-  kind: QualityPrintKind,
+  kind: MappedTemplateKind,
 ): Promise<QualityPrintTemplate> {
-  const base64 = (kind === 'zni' ? zniTemplate : avkTemplate).base64
+  const base64 =
+    kind === 'm11'
+      ? (await createM11TemplateWorkbook()).toString('base64')
+      : (kind === 'zni' ? zniTemplate : avkTemplate).base64
   const book = await readPrintWorkbook(decodeTemplate(base64)),
-    config = defaultQualityPrintConfig(kind)
-  validateQualityPrintConfig(book, config)
+    config =
+      kind === 'm11' ? defaultM11Config() : defaultQualityPrintConfig(kind)
+  validateQualityPrintConfig(book, config, kind)
   return {
     base64,
     config,
-    fileName: `Шаблон ${kind === 'zni' ? 'ЗНИ' : 'АВК'}.xlsx`,
+    fileName: `Шаблон ${mappedTemplateLabels[kind]}.xlsx`,
     revision: 'builtin-quality-v1',
     sheet: describePrintSheet(book),
   }
 }
 export function createQualityTemplateStore(
   directory: string,
-  kind: QualityPrintKind,
+  kind: MappedTemplateKind,
 ) {
   const folder = join(resolve(directory), 'print-templates'),
     file = join(folder, `${kind}.json`)
@@ -61,7 +68,7 @@ export function createQualityTemplateStore(
     try {
       const data = schema.parse(JSON.parse(raw)),
         book = await readPrintWorkbook(decodeTemplate(data.base64))
-      validateQualityPrintConfig(book, data.config)
+      validateQualityPrintConfig(book, data.config, kind)
       return {
         ...data,
         revision: createHash('sha256').update(raw).digest('hex'),
@@ -77,7 +84,7 @@ export function createQualityTemplateStore(
   async function save(input: z.infer<typeof schema>, expectedRevision: string) {
     const data = schema.parse(input),
       book = await readPrintWorkbook(decodeTemplate(data.base64))
-    validateQualityPrintConfig(book, data.config)
+    validateQualityPrintConfig(book, data.config, kind)
     const operation = (queues.get(file) ?? Promise.resolve()).then(async () => {
       const current = await load(),
         raw = JSON.stringify(data),
@@ -114,3 +121,5 @@ export const qualityTemplateStores = {
   zni: createQualityTemplateStore(directory, 'zni'),
   avk: createQualityTemplateStore(directory, 'avk'),
 }
+
+export const m11TemplateStore = createQualityTemplateStore(directory, 'm11')

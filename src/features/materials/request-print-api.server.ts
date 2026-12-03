@@ -1,5 +1,7 @@
+import { m11TemplateStore } from './quality-print-store.server'
 import { printOutput } from './print-output.server'
-import { requestNumberLabel } from './document-number'
+import { m11NumberLabel, requestNumberLabel } from './document-number'
+import { buildM11Data, m11Workbook } from './m11-print.server'
 import { z } from 'zod'
 import { buildRequestPrintData } from './request-print-data'
 import {
@@ -25,7 +27,7 @@ import { projectWorkspaceStore } from './workspace-snapshot.server'
 
 const payload = z
   .object({
-    action: z.enum(['inspect', 'save', 'preview', 'print']),
+    action: z.enum(['inspect', 'save', 'preview', 'print', 'print-m11']),
     format: z.enum(['pdf', 'xlsx', 'bundle']).optional(),
     base64: z
       .string()
@@ -76,6 +78,7 @@ export function createRequestPrintHandler(
     workspace: projectWorkspaceStore,
     convert: convertRequestPdf,
   },
+  m11Store = m11TemplateStore,
 ) {
   let queue = Promise.resolve(),
     pending = 0
@@ -107,18 +110,27 @@ export function createRequestPrintHandler(
         )
       }
       const body = await readBody(request)
-      if (body.action === 'print') {
-        if (!body.entryId || !body.templateRevision || !body.workspaceRevision)
-          throw new PrintError('Сначала сохраните заявку.')
-        const [saved, template] = await Promise.all([
-          deps.workspace.load(),
-          deps.templates.load(),
-        ])
+      if (body.action === 'print' || body.action === 'print-m11') {
+        if (!body.entryId || !body.workspaceRevision)
+          throw new PrintError('Сначала сохраните документ.')
+        const saved = await deps.workspace.load()
         if (!saved.workspace || saved.revision !== body.workspaceRevision)
           throw new PrintError(
             'Данные изменились. Обновите страницу перед печатью.',
             409,
           )
+        if (body.action === 'print-m11') {
+          const data = buildM11Data(saved.workspace, body.entryId)
+          return await printOutput(
+            await m11Workbook(data, await m11Store.load()),
+            convert,
+            m11NumberLabel(data.number),
+            body.format,
+          )
+        }
+        if (!body.templateRevision)
+          throw new PrintError('Укажите версию шаблона заявки.')
+        const template = await deps.templates.load()
         if (template.revision !== body.templateRevision)
           throw new PrintError(
             'Шаблон изменился. Повторите печать с новым шаблоном.',

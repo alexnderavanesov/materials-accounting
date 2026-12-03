@@ -7,7 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RequestPrintButton, RequestPrintSettings } from './request-print-ui'
+import { OperationPrintButton, RequestPrintSettings } from './request-print-ui'
 import { defaultPrintConfig } from './request-print'
 import type { PrintTemplate } from './request-print'
 
@@ -148,6 +148,41 @@ describe('print template settings', () => {
 })
 
 describe('request print button', () => {
+  it('opens M-11 directly from a saved issue and offers the Excel file if PDF conversion fails', async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        name: 'М-11 №1206',
+        excel: btoa('xlsx'),
+        pdfError: 'Конвертер недоступен.',
+      }),
+    )
+    render(
+      <OperationPrintButton
+        kind="issue"
+        entryId="issue-2"
+        number="1206"
+        prepare={async () => 'saved'}
+        iconOnly
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Печать М-11' }))
+    await screen.findByRole('dialog', { name: 'Предпросмотр PDF' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
+      action: 'print-m11',
+      format: 'bundle',
+      entryId: 'issue-2',
+      workspaceRevision: 'saved',
+    })
+    expect(screen.getByRole('alert').textContent).toContain('Excel доступен')
+    await waitFor(() => {
+      expect(
+        screen
+          .getByRole('button', { name: 'Скачать Excel' })
+          .hasAttribute('disabled'),
+      ).toBe(false)
+    })
+  })
   it('waits for saving before loading the template and printing the selected complete request', async () => {
     let finish: (revision: string) => void = () => {}
     const prepare = vi.fn(
@@ -157,7 +192,11 @@ describe('request print button', () => {
         }),
     )
     render(
-      <RequestPrintButton entryId="entry-2" number="ЗП-1" prepare={prepare} />,
+      <OperationPrintButton
+        entryId="entry-2"
+        number="ЗП-1"
+        prepare={prepare}
+      />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Печать' }))
     expect(prepare).toHaveBeenCalledOnce()
@@ -194,7 +233,7 @@ describe('request print button', () => {
   })
   it('shows a save failure instead of requesting a PDF from stale data', async () => {
     render(
-      <RequestPrintButton
+      <OperationPrintButton
         entryId="entry"
         number="ЗП-1"
         prepare={async () => {

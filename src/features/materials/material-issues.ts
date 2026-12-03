@@ -21,6 +21,26 @@ export const siteReturnSchema = z
   })
   .strict()
 export type SiteReturn = z.infer<typeof siteReturnSchema>
+export const m11HeaderLabels = {
+  organization: 'Организация',
+  okpo: 'ОКПО',
+  requestedBy: 'Затребовал',
+  authorizedBy: 'Разрешил',
+  through: 'Через кого',
+  issuedBy: 'Отпустил',
+} as const
+const m11Text = z.string().max(240)
+export const m11DetailsSchema = z.object({
+  organization: m11Text.optional(),
+  okpo: m11Text.optional(),
+  requestedBy: m11Text.optional(),
+  authorizedBy: m11Text.optional(),
+  through: m11Text.optional(),
+  issuedBy: m11Text.optional(),
+  constructionObject: z.string(),
+  requestedQuantity: z.number().finite().positive(),
+})
+export type M11Details = z.infer<typeof m11DetailsSchema>
 export const beforeInspectionSchema = z
   .object({
     reason: z
@@ -33,6 +53,7 @@ export const beforeInspectionSchema = z
 export type IssueMovement = {
   receiptId: string
   quantity: number
+  m11?: M11Details
   beforeInspection?: z.infer<typeof beforeInspectionSchema>
   siteReturns?: SiteReturn[]
 }
@@ -92,6 +113,11 @@ export function validateIssueMovements(
     throw new Error(message)
   }
   for (const issue of next.materialIssues) {
+    if (
+      issue.m11 !== undefined &&
+      !m11DetailsSchema.safeParse(issue.m11).success
+    )
+      fail('Проверьте реквизиты и затребованное количество М-11.')
     const receipt = receipts.get(String(issue.receiptId))
     if (!receipt) fail('Получение для выдачи не найдено.')
     if (

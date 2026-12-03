@@ -8,6 +8,10 @@ export function documentNumberLabel(kind: string, number: string) {
   return `${kind} №${normalizeDocumentNumber(number).trim()}`
 }
 
+export function m11NumberLabel(number: string) {
+  return number.trim() ? documentNumberLabel('М-11', number) : 'М-11 без номера'
+}
+
 export function requestNumberLabel(
   number: string,
   prefix: 'Заявка' | 'заявка' = 'Заявка',

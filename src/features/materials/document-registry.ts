@@ -2,7 +2,7 @@ import { formatCalendarDate } from './calendar-date'
 import type { WorkspaceSearch } from './workspace-navigation'
 import type { SiteReturn } from './material-issues'
 import { getMaterialGroupKey, getProjectLineId } from './project-material-data'
-import { documentNumberLabel } from './document-number'
+import { documentNumberLabel, m11NumberLabel } from './document-number'
 import { receiptDocumentLabel } from './receipt-documents'
 import { normalizeOperationSearch } from './operation-list-view'
 import {
@@ -24,7 +24,7 @@ export const documentCategories = {
   quality: 'Документы качества',
   request: 'Заявки',
   technical: 'Технические решения',
-  issue: 'Выдачи',
+  issue: 'М-11',
   return: 'Возвраты',
   other: 'Прочие документы',
 } as const
@@ -37,6 +37,7 @@ export const externalDocumentCategories = documentCategoryKeys.filter(
 )
 export type DocumentTarget =
   | { kind: 'request'; entryId: string }
+  | { kind: 'issue'; entryId: string }
   | { kind: 'zni' | 'avk'; caseId: string; revision: number }
 export type RegistryDocument = {
   id: string
@@ -381,6 +382,7 @@ export function buildDocumentRegistry(
   }
   for (const issue of workspace.materialIssues) {
     const row =
+      byLine.get(text(issue, 'projectLineId')) ??
       receiptMaterials.get(text(issue, 'receiptId')) ??
       materialFor(text(issue, 'projectLineId'), '')
     const number = text(issue, 'document'),
@@ -389,7 +391,8 @@ export function buildDocumentRegistry(
       {
         id: key('issue', number || text(issue, 'id'), date),
         kind: 'issue',
-        label: datedLabel(`Выдача ${number}`, date),
+        label: datedLabel(m11NumberLabel(number), date),
+        target: { kind: 'issue', entryId: text(issue, 'id') },
         operation: {
           section: 'operations',
           tab: 'issues',

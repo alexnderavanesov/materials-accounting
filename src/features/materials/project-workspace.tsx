@@ -70,7 +70,7 @@ import {
 import type { M15Reconciliation } from './m15-reconciliation'
 import { jsonEqual } from './workspace-protocol'
 import { SiteReturnForm, SiteReturnsWorkspace } from './site-returns'
-import { netIssued, siteReturned } from './material-issues'
+import { m11HeaderLabels, netIssued, siteReturned } from './material-issues'
 import type { IssueMovement, SiteReturn } from './material-issues'
 import { AppSelect } from '#/components/ui/app-select'
 import { RequestMaterialTypeSelect } from './request-material-type-select'
@@ -88,6 +88,7 @@ import type {
 } from './workspace-navigation'
 import { DocumentNumberingSettings } from './document-numbering-settings'
 import { requestNumberLabel } from './document-number'
+import { mappedTemplateLabels } from './quality-print'
 import { QualityPrintSettings } from './quality-print-ui'
 import {
   DocumentNumberingContext,
@@ -282,7 +283,7 @@ import {
 } from './workspace-collaboration'
 import type { EditConflict, EditJournal } from './workspace-collaboration'
 import { WorkspaceConflicts } from './workspace-conflicts'
-import { RequestPrintButton, RequestPrintSettings } from './request-print-ui'
+import { OperationPrintButton, RequestPrintSettings } from './request-print-ui'
 import type { QualityWorkflow } from './quality-workflow'
 import { InspectionWorkspace, QualitySettings } from './quality-workflow-ui'
 import type { WorkspaceSaveStatus } from './workspace-saver'
@@ -3780,6 +3781,7 @@ function OperationsSection({
 
           {activeTab === 'issues' ? (
             <IssuesTable
+              preparePrint={prepareRequestPrint}
               indicatorIndex={indicatorIndex}
               listView={listView}
               priority={priority}
@@ -5079,7 +5081,7 @@ function RequestsTable({
           >
             <FolderOpen size={14} aria-hidden="true" />
           </RowActionButton>
-          <RequestPrintButton
+          <OperationPrintButton
             entryId={entry.id}
             number={entry.number}
             prepare={prepareRequestPrint}
@@ -5448,7 +5450,7 @@ function RequestsTable({
                     <PackageCheck size={14} aria-hidden="true" />
                   </RowActionButton>
                 )}
-                <RequestPrintButton
+                <OperationPrintButton
                   entryId={group.entries[0]!.id}
                   number={group.number}
                   prepare={prepareRequestPrint}
@@ -6482,6 +6484,7 @@ function ReplacementBadge() {
 }
 
 function IssuesTable({
+  preparePrint,
   indicatorIndex,
   listView,
   priority,
@@ -6494,6 +6497,7 @@ function IssuesTable({
   onReturn,
   balances,
 }: {
+  preparePrint: () => Promise<string>
   indicatorIndex: OperationIndicatorIndex
   listView: OperationListView
   priority: ReceiptPriority
@@ -6567,7 +6571,7 @@ function IssuesTable({
         { id: 'cipher', title: 'Шифр', value: ({ line }) => line?.cipher },
         {
           id: 'document',
-          title: 'Документ передачи',
+          title: 'М-11',
           value: ({ entry }) => entry.document,
           render: ({ entry }) => <>{entry.document}</>,
         },
@@ -6671,10 +6675,17 @@ function IssuesTable({
           id: 'actions',
           title: 'Действия',
           value: (_row) => null,
-          width: 104,
+          width: 150,
           actions: true,
           render: ({ entry }) => (
             <RowActions>
+              <OperationPrintButton
+                kind="issue"
+                entryId={entry.id}
+                number={entry.document}
+                prepare={preparePrint}
+                iconOnly
+              />
               {netIssued(entry) > 0 && (
                 <RowActionButton
                   iconOnly
@@ -10967,6 +10978,9 @@ function IssueModal({
   const [manualNumber, setManualNumber] = useState<string | null>(null)
   const [date, setDate] = useState('')
   const [receiver, setReceiver] = useState('')
+  const [m11Header, setM11Header] = useState<
+    Partial<Record<keyof typeof m11HeaderLabels, string>>
+  >({})
   const [reason, setReason] = useState('')
   const [search, setSearch] = useState('')
   const [cipher, setCipher] = useState('')
@@ -10987,6 +11001,7 @@ function IssueModal({
     setManualNumber(null)
     setDate(localDateInputValue())
     setReceiver('')
+    setM11Header({})
     setReason('')
     setSearch('')
     setCipher('')
@@ -11075,6 +11090,7 @@ function IssueModal({
         name,
         orderCode: line?.orderCode ?? '',
         cipher: cipherValue,
+        constructionObject: cipherValue || line?.project || '',
         materialType: type,
         documents,
         avk,
@@ -11125,6 +11141,7 @@ function IssueModal({
         const draft = values[candidate.key]
         const quantity = draft?.quantity ?? ''
         const parsed = parseNullableNumber(quantity)
+        const requestedQuantity = draft?.requestedQuantity?.trim() || quantity
         const selected = Boolean(quantity.trim())
         const alternative = getOperationAlternative(
           selected && parsed !== null && parsed > 0 ? parsed : null,
@@ -11136,10 +11153,15 @@ function IssueModal({
             ? 'Введите положительное количество.'
             : parsed > candidate.available
               ? `К выдаче доступно только ${formatQuantity(candidate.available)} ${candidate.receipt.projectUnit}.`
-              : alternative.error || ''
+              : parsePositiveNumber(requestedQuantity) <= 0
+                ? 'Затребованное количество должно быть положительным.'
+                : alternative.error || ''
         return {
           ...candidate,
           quantity,
+          requestedQuantity,
+          constructionObject:
+            draft?.constructionObject ?? candidate.constructionObject,
           note: draft?.note ?? '',
           selected,
           error,
@@ -11240,9 +11262,7 @@ function IssueModal({
       !date ||
       normalizeCalendarDate(date) !== date
     ) {
-      setSubmitError(
-        'Укажите номер документа передачи и корректную дату выдачи.',
-      )
+      setSubmitError('Укажите номер М-11 и корректную дату выдачи.')
       return
     }
     const needsReason = selected.some(
@@ -11255,7 +11275,15 @@ function IssueModal({
       return
     }
     const entries = selected.flatMap(
-      ({ receipt, quantity, approvedAvailable, conversion, note }) => {
+      ({
+        receipt,
+        quantity,
+        requestedQuantity,
+        constructionObject,
+        approvedAvailable,
+        conversion,
+        note,
+      }) => {
         const allocation = allocateIssue(
           parsePositiveNumber(quantity),
           approvedAvailable,
@@ -11274,6 +11302,11 @@ function IssueModal({
               projectUnit: receipt.projectUnit,
               date,
               document: documentNumber.trim(),
+              m11: {
+                ...m11Header,
+                requestedQuantity: parsePositiveNumber(requestedQuantity),
+                constructionObject: constructionObject.trim(),
+              },
               id: createClientId('issue'),
               note: note.trim(),
               projectLineId: receipt.projectLineId,
@@ -11403,9 +11436,9 @@ function IssueModal({
           </div>
         )}
         <div className="issue-wizard-details grid gap-3 md:grid-cols-3">
-          <Field label="Документ передачи">
+          <Field label="Номер М-11">
             <Input
-              aria-label="Документ передачи"
+              aria-label="Номер М-11"
               value={documentNumber}
               onChange={(event) => setManualNumber(event.target.value)}
             />
@@ -11424,6 +11457,27 @@ function IssueModal({
               onChange={(event) => setReceiver(event.target.value)}
             />
           </Field>
+          <details className="md:col-span-3">
+            <summary className="cursor-pointer text-sm font-medium">
+              Реквизиты М-11
+            </summary>
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
+              {(
+                Object.keys(m11HeaderLabels) as (keyof typeof m11HeaderLabels)[]
+              ).map((key) => (
+                <Field key={key} label={m11HeaderLabels[key]}>
+                  <Input
+                    aria-label={m11HeaderLabels[key]}
+                    maxLength={240}
+                    value={m11Header[key] ?? ''}
+                    onChange={(event) =>
+                      setM11Header({ ...m11Header, [key]: event.target.value })
+                    }
+                  />
+                </Field>
+              ))}
+            </div>
+          </details>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex gap-2">
@@ -11611,6 +11665,17 @@ function IssueModal({
                 },
               },
               {
+                id: 'requestedQuantity',
+                title: 'Затребовано',
+                width: 135,
+                numeric: true,
+                value: (row) =>
+                  parseNullableNumber(row.requestedQuantity) ??
+                  row.requestedQuantity,
+                onEdit: (row, value) =>
+                  updateDraft(row.key, 'requestedQuantity', value),
+              },
+              {
                 id: 'quantity',
                 title: 'Выдать',
                 width: 120,
@@ -11626,6 +11691,13 @@ function IssueModal({
                 width: 100,
                 centered: true,
                 value: (row) => row.receipt.projectUnit,
+              },
+              {
+                id: 'constructionObject',
+                title: 'Объект строительства',
+                value: (row) => row.constructionObject,
+                onEdit: (row, value) =>
+                  updateDraft(row.key, 'constructionObject', value),
               },
               {
                 id: 'alternative',
@@ -11733,6 +11805,8 @@ function IssueModal({
 }
 
 type IssueTableRow = {
+  requestedQuantity: string
+  constructionObject: string
   orderCode: string
   key: string
   receipt: MaterialReceiptEntry
@@ -11910,6 +11984,8 @@ type ReceiptDraft = ReceiptDeliveryDetails & {
   technicalDecision: string
 }
 type IssueDraft = {
+  requestedQuantity?: string
+  constructionObject?: string
   note: string
   quantity: string
 }
@@ -14211,7 +14287,7 @@ function SettingsPanel({
       role="tablist"
       aria-label="Шаблоны печати"
     >
-      {(['request', 'zni', 'avk'] as const).map((kind) => (
+      {(['request', 'zni', 'avk', 'm11'] as const).map((kind) => (
         <Button
           role="tab"
           aria-selected={printKind === kind}
@@ -14221,9 +14297,7 @@ function SettingsPanel({
         >
           {kind === 'request'
             ? 'Заявка на получение'
-            : kind === 'zni'
-              ? 'ЗНИ'
-              : 'АВК'}
+            : mappedTemplateLabels[kind]}
         </Button>
       ))}
     </div>

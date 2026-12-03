@@ -3,6 +3,7 @@ import { cellPosition, cellRange, columnName } from './request-print'
 import {
   readPrintWorkbook,
   copyPrintImageRange,
+  keepPrintSignaturesTogether,
 } from './request-print-excel.server'
 import {
   qualityDocumentColumns,
@@ -10,7 +11,13 @@ import {
   qualityPrintConfigSchema,
   qualityPrintFields,
 } from './quality-print'
-import type { QualityPrintConfig, QualityPrintData } from './quality-print'
+import { expandM11Units } from './m11-template-excel.server'
+import { m11Columns, m11Fields } from './m11-template'
+import type {
+  QualityPrintConfig,
+  QualityPrintData,
+  MappedTemplateKind,
+} from './quality-print'
 
 type PictureRange = {
   tl: { col: number; row: number }
@@ -22,6 +29,7 @@ type PictureRange = {
 export function validateQualityPrintConfig(
   book: ExcelJS.Workbook,
   input: unknown,
+  kind: MappedTemplateKind = 'avk',
 ): QualityPrintConfig {
   const config = qualityPrintConfigSchema.parse(input),
     sheet = book.worksheets[0]!
@@ -40,6 +48,11 @@ export function validateQualityPrintConfig(
     )
   )
     throw new Error('Привяжите номер и дату документа (или день, месяц и год).')
+  if (
+    kind === 'm11' &&
+    (config.tables.length !== 1 || config.tables[0]?.kind !== 'materials')
+  )
+    throw new Error('Для М-11 нужна одна таблица материалов.')
   const occupied = new Set<string>(),
     rows = new Set<number>(),
     kinds = new Set<string>()
@@ -71,19 +84,47 @@ export function validateQualityPrintConfig(
     rows.add(table.row)
     kinds.add(table.kind)
     const columns =
-      table.kind === 'materials'
-        ? qualityMaterialColumns
-        : qualityDocumentColumns
+      kind === 'm11'
+        ? m11Columns
+        : table.kind === 'materials'
+          ? qualityMaterialColumns
+          : qualityDocumentColumns
     if (
       !table.columns.name ||
-      (table.kind === 'materials' &&
+      (kind !== 'm11' &&
+        table.kind === 'materials' &&
         (!table.columns.quantity || !table.columns.unit))
     )
       throw new Error(
         'Таблице нужны наименование, а материалам — также количество и единица.',
       )
+    if (kind === 'm11') {
+      const headers = config.fields.unitHeading ?? []
+      for (const key of ['requested', 'issued']) {
+        const col = table.columns[key]
+        if (
+          !col ||
+          sheet.getCell(col + table.row).isMerged ||
+          !headers.some((addr) => addr.replace(/\d/g, '') === col)
+        )
+          throw new Error(
+            'Назначьте «Затребовано» и «Отпущено» отдельным столбцам и привяжите заголовок единиц над каждым из них.',
+          )
+      }
+      for (const addr of headers)
+        if (
+          cellPosition(addr).row >= table.row ||
+          sheet.getCell(addr).isMerged ||
+          ![table.columns.requested, table.columns.issued].includes(
+            addr.replace(/\d/g, ''),
+          )
+        )
+          throw new Error(
+            'Заголовок единиц укажите в отдельной ячейке над количеством.',
+          )
+    }
     for (const [key, column] of Object.entries(table.columns)) {
-      if (!(key in columns))
+      if (!Object.hasOwn(columns, key))
         throw new Error(`Неизвестное поле таблицы: ${key}.`)
       check(`${column}${table.row}`)
     }
@@ -115,7 +156,7 @@ export function validateQualityPrintConfig(
     }
   }
   for (const [key, addresses] of Object.entries(config.fields)) {
-    if (!(key in qualityPrintFields))
+    if (!Object.hasOwn(kind === 'm11' ? m11Fields : qualityPrintFields, key))
       throw new Error(`Неизвестное поле документа: ${key}.`)
     for (const address of addresses) {
       check(address)
@@ -146,12 +187,23 @@ export async function fillQualityPrintWorkbook(
   bytes: Buffer,
   input: QualityPrintConfig,
   data: QualityPrintData,
-) {
-  const source = await readPrintWorkbook(bytes),
-    config = validateQualityPrintConfig(source, input),
-    original = source.worksheets[0]!
-  if (data.materials.length > 2000 || data.documents.length > 2000)
+  kind: MappedTemplateKind = 'avk',
+): Promise<Buffer> {
+  let source = await readPrintWorkbook(bytes)
+  let config = validateQualityPrintConfig(source, input, kind)
+  if (
+    kind !== 'm11' &&
+    (data.materials.length > 2000 || data.documents.length > 2000)
+  )
     throw new Error('Не более 2000 строк в одной печатной таблице.')
+  const originalData = data
+  const actualRows = data.materials.length
+  if (kind === 'm11') {
+    ;({ source, config, data } = expandM11Units(source, config, data))
+    while (data.materials.length < (config.minimumMaterialRows ?? 1))
+      data.materials.push({ index: data.materials.length + 1 })
+  }
+  const original = source.worksheets[0]!
   const blocks = config.tables
     .map((table) => ({
       ...table,
@@ -193,7 +245,9 @@ export async function fillQualityPrintWorkbook(
       next.value =
         cell.isMerged && cell.master.address !== cell.address
           ? null
-          : structuredClone(cell.value)
+          : kind === 'm11' && typeof cell.value === 'string'
+            ? cell.value.replaceAll('{значение}', '')
+            : structuredClone(cell.value)
       next.style = structuredClone(cell.style)
     })
   }
@@ -229,7 +283,14 @@ export async function fillQualityPrintWorkbook(
   for (const [key, addresses] of Object.entries(config.fields))
     for (const address of addresses) {
       const pos = cellPosition(address)
-      sheet.getCell(move(pos.row), pos.column).value = data.fields[key] ?? ''
+      const value = data.fields[key] ?? ''
+      const pattern = original.getCell(address).value
+      sheet.getCell(move(pos.row), pos.column).value =
+        kind === 'm11' &&
+        typeof pattern === 'string' &&
+        pattern.includes('{значение}')
+          ? pattern.replaceAll('{значение}', () => String(value))
+          : value
       changedCells.add(sheet.getCell(move(pos.row), pos.column).address)
     }
   for (const block of blocks) {
@@ -314,5 +375,39 @@ export async function fillQualityPrintWorkbook(
   )
   const area = cellRange(config.printArea)
   sheet.pageSetup.printArea = `${columnName(area.left)}${move(area.top)}:${columnName(area.right)}${move(area.bottom)}`
+  if (kind === 'm11') {
+    const block = blocks[0]!
+    const offset = block.values.length - 1
+    // Blank handwriting lines are optional: keep a short form on one A4 page.
+    if (
+      data.materials.length > actualRows &&
+      actualRows > 0 &&
+      sheet.pageSetup.paperSize === 9
+    ) {
+      const margins = sheet.pageSetup.margins
+      const capacity =
+        ((sheet.pageSetup.orientation === 'landscape' ? 210 : 297) * 72) /
+          25.4 -
+        ((margins?.top ?? 0) + (margins?.bottom ?? 0)) * 72
+      let height = 0
+      for (let row = area.top; row <= move(area.bottom); row++)
+        if (!sheet.getRow(row).hidden) height += sheet.getRow(row).height || 15
+      if (height > capacity)
+        return fillQualityPrintWorkbook(
+          bytes,
+          { ...input, minimumMaterialRows: 1 },
+          originalData,
+          kind,
+        )
+    }
+    keepPrintSignaturesTogether(
+      sheet,
+      area,
+      block.row,
+      config.headerRows,
+      offset,
+      original.model.rowBreaks.map((br) => move(br.id)),
+    )
+  }
   return Buffer.from(await book.xlsx.writeBuffer())
 }

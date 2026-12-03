@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { EscapeLayer } from '#/components/ui/escape-layer'
 import { createPortal } from 'react-dom'
 import { readPrintBundle } from './print-output'
-import { requestNumberLabel } from './document-number'
+import { m11NumberLabel, requestNumberLabel } from './document-number'
 import type { PrintBundle } from './print-output'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Download, LoaderCircle, Printer, Upload, X } from 'lucide-react'
@@ -218,19 +218,22 @@ export function PdfPreview({
   )
 }
 
-export function RequestPrintButton({
+export function OperationPrintButton({
   entryId,
   number,
   prepare,
   iconOnly = false,
   className,
+  kind = 'request',
 }: {
   entryId: string
   number: string
   prepare: () => Promise<string>
   iconOnly?: boolean
   className?: string
+  kind?: 'request' | 'issue'
 }) {
+  const description = kind === 'issue' ? 'Печать М-11' : 'Печать заявки'
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [bundle, setBundle] = useState<PrintBundle | null>(null)
@@ -239,13 +242,16 @@ export function RequestPrintButton({
     setError('')
     try {
       const workspaceRevision = await prepare()
-      const template = await loadPrintTemplate()
       const response = await post({
-        action: 'print',
+        ...(kind === 'issue'
+          ? { action: 'print-m11' }
+          : {
+              action: 'print',
+              templateRevision: (await loadPrintTemplate()).revision,
+            }),
         format: 'bundle',
         entryId,
         workspaceRevision,
-        templateRevision: template.revision,
       })
       setBundle(await readPrintBundle(response))
     } catch (cause) {
@@ -259,9 +265,11 @@ export function RequestPrintButton({
       variant="outline"
       size={iconOnly ? 'icon' : 'default'}
       className={className}
-      aria-label={busy ? 'Формирование…' : 'Печать'}
+      aria-label={
+        busy ? 'Формирование…' : kind === 'issue' ? description : 'Печать'
+      }
       aria-description={
-        iconOnly ? (busy ? 'Формирование…' : 'Печать заявки') : undefined
+        iconOnly ? (busy ? 'Формирование…' : description) : undefined
       }
       aria-busy={busy}
       disabled={busy}
@@ -279,7 +287,7 @@ export function RequestPrintButton({
     <div className="grid gap-2">
       {iconOnly ? (
         <HoverTooltip
-          text={busy ? 'Формирование…' : 'Печать заявки'}
+          text={busy ? 'Формирование…' : description}
           className="inline-flex shrink-0"
           focusable={false}
         >
@@ -298,7 +306,12 @@ export function RequestPrintButton({
           pdf={bundle.pdf}
           excel={bundle.excel}
           pdfError={bundle.pdfError}
-          name={bundle.name || requestNumberLabel(number)}
+          name={
+            bundle.name ||
+            (kind === 'issue'
+              ? m11NumberLabel(number)
+              : requestNumberLabel(number))
+          }
           onClose={() => setBundle(null)}
         />
       ) : null}

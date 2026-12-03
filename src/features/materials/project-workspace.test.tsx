@@ -1215,15 +1215,18 @@ describe('compact issue selection', () => {
         '[grid-id="issue-selection"] .ag-center-cols-container .ag-row',
       ).length
     expect(mountedRows()).toBeLessThanOrEqual(25)
-    expect(within(dialog).getAllByLabelText('Документ передачи')).toHaveLength(
-      1,
-    )
-    changeField(within(dialog).getByLabelText('Документ передачи'), {
+    expect(within(dialog).getAllByLabelText('Номер М-11')).toHaveLength(1)
+    changeField(within(dialog).getByLabelText('Номер М-11'), {
       target: { value: 'ПМ-общая' },
     })
     changeField(within(dialog).getByLabelText('Получатель'), {
       target: { value: 'Бригада 2' },
     })
+    changeField(within(dialog).getByLabelText('Затребовал'), {
+      target: { value: 'Мастер участка' },
+    })
+    await editIssue('lot-0', 'requestedQuantity', '0,75')
+    await editIssue('lot-0', 'constructionObject', 'Участок 2')
     await editIssue('lot-0', 'quantity', '0,4')
     expect(saveProjectWorkspaceSnapshot).not.toHaveBeenCalled()
     act(() => api.paginationGoToLastPage())
@@ -1268,6 +1271,11 @@ describe('compact issue selection', () => {
     expect(lastSaved().materialIssues).toEqual([
       expect.objectContaining({
         receiptId: 'lot-0',
+        m11: {
+          requestedBy: 'Мастер участка',
+          constructionObject: 'Участок 2',
+          requestedQuantity: 0.75,
+        },
         quantity: 0.4,
         altQuantity: 1,
         document: 'ПМ-общая',

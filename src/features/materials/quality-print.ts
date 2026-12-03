@@ -2,6 +2,13 @@ import { z } from 'zod'
 import type { TemplateSheet } from './request-print'
 
 export type QualityPrintKind = 'zni' | 'avk'
+export const mappedTemplateKinds = ['zni', 'avk', 'm11'] as const
+export type MappedTemplateKind = (typeof mappedTemplateKinds)[number]
+export const mappedTemplateLabels = {
+  zni: 'ЗНИ',
+  avk: 'АВК',
+  m11: 'М-11',
+} as const
 export const qualityPrintFields = {
   number: 'Номер документа',
   date: 'Дата документа',
@@ -94,6 +101,7 @@ const address = z.string().regex(/^[A-Z]{1,2}[1-9]\d{0,2}$/)
 export const qualityPrintConfigSchema = z
   .object({
     version: z.literal(2),
+    minimumMaterialRows: z.number().int().min(1).max(200).optional(),
     sheetName: z.string().min(1),
     printArea: z
       .string()

@@ -13,7 +13,7 @@ export const documentLabels: Record<DocumentKind, string> = {
   request: 'Заявки на получение',
   zni: 'ЗНИ',
   avk: 'АВК',
-  issue: 'Выдачи в монтаж',
+  issue: 'Выдачи в монтаж (М-11)',
   return: 'Возвраты заказчику',
 }
 export const numberTokens = [

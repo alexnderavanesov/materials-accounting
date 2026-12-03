@@ -1,3 +1,4 @@
+import { m11Columns, m11Fields, sampleM11Data } from './m11-template'
 import { SettingsPage, SettingsActions } from './settings-page'
 import type { ReactNode } from 'react'
 import { readPrintBundle } from './print-output'
@@ -12,12 +13,14 @@ import { downloadTemplate, fileBase64, PdfPreview } from './request-print-ui'
 import { cellPosition, columnName, maxTemplateBytes } from './request-print'
 import {
   qualityDocumentColumns,
+  mappedTemplateLabels,
   qualityMaterialColumns,
   qualityPrintFields,
 } from './quality-print'
 import type {
   QualityPrintConfig,
   QualityPrintKind,
+  MappedTemplateKind,
   QualityPrintTemplate,
 } from './quality-print'
 
@@ -34,7 +37,7 @@ async function checked(response: Response) {
   return response
 }
 async function load(
-  kind: QualityPrintKind,
+  kind: MappedTemplateKind,
   sample = false,
 ): Promise<QualityPrintTemplate> {
   return (
@@ -198,9 +201,24 @@ export function QualityPrintSettings({
   kind,
   toolbar,
 }: {
-  kind: QualityPrintKind
+  kind: MappedTemplateKind
   toolbar?: ReactNode
 }) {
+  const isM11 = kind === 'm11'
+  const sample = isM11 ? sampleM11Data : sampleQualityPrintData
+  const headerGroups = isM11
+    ? [
+        {
+          id: 'main',
+          label: 'Данные М-11',
+          description:
+            'Единицы выдачи подставляются в заголовки над затребованным и отпущенным количеством.',
+        },
+      ]
+    : qualityFieldGroups
+  const tableKinds = isM11
+    ? (['materials'] as const)
+    : (['materials', 'documents'] as const)
   const [editorVersion, setEditorVersion] = useState(0)
   const [template, setTemplate] = useState<QualityPrintTemplate | null>(null),
     [dirty, setDirty] = useState(false),
@@ -334,7 +352,7 @@ export function QualityPrintSettings({
       <div className="grid min-w-0 gap-4">
         <div>
           <h3 className="text-lg font-semibold">
-            1. Бланк {kind === 'zni' ? 'ЗНИ' : 'АВК'}
+            1. Бланк {mappedTemplateLabels[kind]}
           </h3>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -408,22 +426,22 @@ export function QualityPrintSettings({
               key={editorVersion}
               sheet={template.sheet}
               groups={[
-                ...qualityFieldGroups.map((group) => ({
+                ...headerGroups.map((group) => ({
                   id: group.id,
                   label: group.label,
                   description: group.description,
-                  fields: Object.entries(qualityPrintFields)
-                    .filter(([key]) => qualityFieldGroup(key) === group.id)
+                  fields: Object.entries(isM11 ? m11Fields : qualityPrintFields)
+                    .filter(
+                      ([key]) => isM11 || qualityFieldGroup(key) === group.id,
+                    )
                     .map(([key, label]) => ({
                       id: `field:${key}`,
                       label,
-                      example: String(
-                        sampleQualityPrintData.fields[key] ?? 'Из документа',
-                      ),
+                      example: String(sample.fields[key] ?? 'Из документа'),
                       addresses: template.config.fields[key] ?? [],
                     })),
                 })),
-                ...(['materials', 'documents'] as const).map((tableKind) => {
+                ...tableKinds.map((tableKind) => {
                   const table = template.config.tables.find(
                     (item) => item.kind === tableKind,
                   )
@@ -433,25 +451,28 @@ export function QualityPrintSettings({
                       tableKind === 'materials'
                         ? 'Таблица материалов'
                         : 'Документы качества',
-                    description:
-                      tableKind === 'materials'
+                    description: isM11
+                      ? 'Укажите одну строку материала. Для каждой единицы выдачи бланк добавит по графе в обеих группах количества.'
+                      : tableKind === 'materials'
                         ? `Каждый материал — отдельная строка. Количество берётся ${kind === 'zni' ? 'из предъявленного по ЗНИ' : 'из принятого по ЗНИ'}.`
                         : 'Паспорта, сертификаты и другие документы — по одному в строке.',
                     table: {
                       enabled: !!table,
                       row: table?.row ?? 1,
-                      onEnabledChange: (enabled: boolean) =>
-                        change({
-                          ...template.config,
-                          tables: enabled
-                            ? [
-                                ...template.config.tables,
-                                { kind: tableKind, row: 1, columns: {} },
-                              ]
-                            : template.config.tables.filter(
-                                (item) => item.kind !== tableKind,
-                              ),
-                        }),
+                      onEnabledChange: isM11
+                        ? undefined
+                        : (enabled: boolean) =>
+                            change({
+                              ...template.config,
+                              tables: enabled
+                                ? [
+                                    ...template.config.tables,
+                                    { kind: tableKind, row: 1, columns: {} },
+                                  ]
+                                : template.config.tables.filter(
+                                    (item) => item.kind !== tableKind,
+                                  ),
+                            }),
                       onRowChange: (row: number) =>
                         change({
                           ...template.config,
@@ -461,9 +482,11 @@ export function QualityPrintSettings({
                         }),
                     },
                     fields: Object.entries(
-                      tableKind === 'materials'
-                        ? qualityMaterialColumns
-                        : qualityDocumentColumns,
+                      isM11
+                        ? m11Columns
+                        : tableKind === 'materials'
+                          ? qualityMaterialColumns
+                          : qualityDocumentColumns,
                     ).map(([key, label]) => ({
                       id: `${tableKind}:${key}`,
                       label:
@@ -476,9 +499,8 @@ export function QualityPrintSettings({
                             : label,
                       example: String(
                         (tableKind === 'materials'
-                          ? sampleQualityPrintData.materials[0]!
-                          : sampleQualityPrintData.documents[0]!)[key] ??
-                          'Из документа',
+                          ? sample.materials[0]!
+                          : sample.documents[0]!)[key] ?? 'Из документа',
                       ),
                       addresses: table?.columns[key]
                         ? [`${table.columns[key]}${table.row}`]
@@ -498,7 +520,31 @@ export function QualityPrintSettings({
                 Оформление и подписи меняйте в Excel. Один лист, без формул и
                 макросов.
               </p>
+              {isM11 && (
+                <p className="mb-3 text-sm text-slate-500">
+                  Чтобы напечатать подпись и значение в одной ячейке, оставьте в
+                  Excel место для подстановки, например «Получил {'{значение}'}
+                  ».
+                </p>
+              )}
               <div className="grid gap-3 md:grid-cols-2">
+                {isM11 && (
+                  <label className="text-sm">
+                    Минимум строк на одностраничном бланке
+                    <Input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={template.config.minimumMaterialRows ?? 1}
+                      onChange={(e) =>
+                        change({
+                          ...template.config,
+                          minimumMaterialRows: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </label>
+                )}
                 <label className="text-sm">
                   Печатать ячейки от и до
                   <Input
@@ -567,7 +613,7 @@ export function QualityPrintSettings({
         {pdf && (
           <PdfPreview
             pdf={pdf}
-            name={`Предпросмотр ${kind === 'zni' ? 'ЗНИ' : 'АВК'}`}
+            name={`Предпросмотр ${mappedTemplateLabels[kind]}`}
             onClose={() => setPdf(null)}
           />
         )}
